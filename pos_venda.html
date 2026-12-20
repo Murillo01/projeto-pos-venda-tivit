@@ -155,7 +155,7 @@ const RP_INFRA = ['Rede cabeada','Wi-Fi','Energia'];
 
 function makeFrigoserv(){
   return {
-    id:uid(), name:'Frigoserv', createdAt:now(),
+    id:uid(), name:'Frigoserv 1', createdAt:now(),
     description:'Armazenagem frigorificada — estudo de gestão de pessoas e EPIs com RFID para controle de acesso às câmaras, pausas térmicas (NR-36) e rastreabilidade.',
     phases:{
       poc:{
@@ -284,10 +284,16 @@ let db = load();
 db.meta = db.meta || {};
 let migrated = false;
 if(!db.meta.frigoservAdded){
-  if(!db.projects.some(p => (p.name||'').toLowerCase() === 'frigoserv')){
+  if(!db.projects.some(p => (p.name||'').toLowerCase().startsWith('frigoserv'))){
     db.projects.unshift(makeFrigoserv());
   }
   db.meta.frigoservAdded = true;
+  migrated = true;
+}
+if(!db.meta.frigoserv1Test){
+  const fg = db.projects.find(p => (p.name||'').toLowerCase() === 'frigoserv');
+  if(fg) fg.name = 'Frigoserv 1';
+  db.meta.frigoserv1Test = true;
   migrated = true;
 }
 db.projects.forEach(normalize);

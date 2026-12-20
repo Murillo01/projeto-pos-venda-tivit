@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pós-Venda · Gestão de Projetos RFID</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  body{background:#f1f5f9;color:#0f172a;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+  .btn{padding:.45rem .85rem;min-height:36px;border-radius:.5rem;font-size:13px;font-weight:500;border:1px solid #cbd5e1;background:#ffffff;color:#1e293b;transition:all .15s;display:inline-flex;align-items:center;justify-content:center;gap:.35rem;cursor:pointer}
+  .btn:hover{background:#f8fafc;border-color:#94a3b8}
+  .btn-primary{background:#dc2626;color:#ffffff;border:1px solid #dc2626;font-weight:600}
+  .btn-primary:hover{background:#b91c1c;border-color:#b91c1c}
+  .inp{width:100%;padding:.5rem .7rem;border-radius:.5rem;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:14px;transition:all .15s}
+  .inp:focus{outline:none;background:#ffffff;border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+  .inp::placeholder{color:#64748b}
+  .card{background:#ffffff;border:1px solid #e2e8f0;border-radius:.75rem;box-shadow:0 1px 3px rgba(15,23,42,.05),0 1px 2px rgba(15,23,42,.03)}
+  .tab{display:flex;align-items:center;gap:.65rem;width:100%;text-align:left;padding:.55rem .65rem;border-radius:.55rem;font-size:13.5px;border:1px solid transparent;background:transparent;color:#cbd5e1;transition:all .15s;cursor:pointer}
+  .tab:hover{background:#1e293b;color:#ffffff}
+  .tab.active{background:#1e293b;border-color:#334155;box-shadow:inset 3px 0 0 #dc2626;font-weight:600;color:#ffffff}
+  @media (max-width:639px){
+    .btn{min-height:42px;padding:.55rem .85rem}
+    .inp{font-size:16px;padding:.55rem .75rem}
+    .tab{width:auto;flex-shrink:0;padding:.45rem .7rem}
+    .tab.active{box-shadow:inset 0 -3px 0 #dc2626}
+  }
+  .logo{width:38px;height:38px;border-radius:.5rem;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;overflow:hidden;color:#fff;border:1px solid rgba(255,255,255,.15)}
+  .logo img{width:100%;height:100%;object-fit:contain;background:#fff;padding:3px}
+  .logo-lg{width:56px;height:56px;font-size:18px;border-radius:.75rem;border-color:#e2e8f0}
+  @media (min-width:640px){.logo{width:40px;height:40px}.logo-lg{width:68px;height:68px;font-size:20px}}
+  .row-actions{display:flex;align-items:center;justify-content:flex-end;gap:.75rem;flex-shrink:0;margin-left:auto;font-size:12px;line-height:1.25;white-space:nowrap}
+  .whitespace-pre-wrap{overflow-wrap:anywhere;word-break:break-word}
+</style>
+</head>
+<body class="antialiased m-0 p-0">
+<div class="flex flex-col sm:flex-row min-h-screen">
+
+  <!-- Barra lateral escura corporativa -->
+  <aside class="md:w-64 sm:w-56 w-full bg-slate-900 text-slate-100 border-b sm:border-b-0 sm:border-r border-slate-800 p-3.5 space-y-3">
+    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+      <div>
+        <div class="text-xs font-bold tracking-wider uppercase text-white">Pós-Venda RFID</div>
+        <div class="text-[11px] text-slate-400">Projetos &amp; Especificações</div>
+      </div>
+      <button class="btn btn-primary text-xs px-2.5 py-1.5" onclick="openNew()" title="Novo projeto">+ Novo</button>
+    </div>
+    <nav id="tabs" class="flex sm:flex-col gap-1.5 sm:gap-1 overflow-x-auto pb-1 sm:pb-0 whitespace-nowrap"></nav>
+  </aside>
+
+  <main id="main" class="flex-1 min-w-0 p-3 sm:p-5 lg:p-7"></main>
+</div>
+
+<div id="toast" class="hidden fixed bottom-3 right-3 left-3 sm:left-auto sm:bottom-4 sm:right-4 z-[70] sm:max-w-sm rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white shadow-xl"></div>
+
+<!-- Modal novo projeto -->
+<div id="modal" class="hidden fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-4 overflow-y-auto" style="background:rgba(0,0,0,.45)">
+  <div class="card w-full max-w-md p-4 space-y-3 mt-6 sm:mt-10 my-auto">
+    <h2 class="font-semibold">Novo projeto</h2>
+    <div class="flex items-center gap-3">
+      <label class="logo logo-lg cursor-pointer" id="nLogoPreview" style="background:#ffffff;color:#dc2626;border:1.5px dashed #dc2626;font-size:12px;font-weight:500;text-align:center" title="Escolher logo">
+        + Logo<input type="file" accept="image/*" class="hidden" onchange="pickNewLogo(this.files[0]);this.value=''" />
+      </label>
+      <div class="flex-1 space-y-1">
+        <input id="nName" class="inp" placeholder="Nome do projeto / cliente (ex.: JBS)" onkeydown="if(event.key==='Enter')createProject()" />
+        <p class="text-xs text-neutral-500">Logo opcional (PNG/JPG/SVG). Pode adicionar depois.</p>
+      </div>
+    </div>
+    <textarea id="nDesc" class="inp" rows="2" placeholder="Descrição geral do projeto (opcional — resumo do cliente e objetivo)"></textarea>
+    <textarea id="nDemand" class="inp" rows="3" placeholder="Demanda inicial da POC (opcional — pode preencher depois)"></textarea>
+    <div class="flex justify-end gap-2">
+      <button class="btn" onclick="closeNew()">Cancelar</button>
+      <button class="btn btn-primary" onclick="createProject()">Criar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirmação -->
+<div id="confirmBox" class="hidden fixed inset-0 z-[60] flex items-start justify-center p-3 sm:p-4 overflow-y-auto" style="background:rgba(0,0,0,.45)">
+  <div class="card w-full max-w-sm p-4 space-y-3 mt-12 sm:mt-20">
+    <p id="confirmMsg" class="text-sm"></p>
+    <div class="flex justify-end gap-2">
+      <button class="btn" onclick="closeConfirm()">Cancelar</button>
+      <button id="confirmYes" class="btn" style="background:#dc2626;color:#fff;border-color:#dc2626">Apagar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Importar resposta do cliente -->
+<div id="importQModal" class="hidden fixed inset-0 z-[60] flex items-start justify-center p-3 sm:p-4 overflow-y-auto" style="background:rgba(0,0,0,.45)">
+  <div class="card w-full max-w-md p-4 space-y-3 mt-8 sm:mt-14">
+    <h2 class="font-semibold">📥 Importar resposta do cliente</h2>
+    <p class="text-xs text-neutral-500">Selecione o arquivo <b>.json</b> que o cliente baixou do formulário, ou cole abaixo o código/JSON enviado por ele.</p>
+    <label class="btn inline-block cursor-pointer">Selecionar arquivo .json
+      <input type="file" accept=".json,application/json" class="hidden" onchange="importClientJsonFile(this.files[0]);this.value=''" />
+    </label>
+    <textarea id="importQText" class="inp" rows="4" placeholder='Ou cole aqui o JSON de resposta do cliente…'></textarea>
+    <div class="flex justify-end gap-2">
+      <button class="btn" onclick="closeImportQ()">Cancelar</button>
+      <button class="btn btn-primary" onclick="importClientPaste()">Importar texto</button>
+    </div>
+  </div>
+</div>
+
+<!-- Lightbox -->
+<div id="lightbox" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(0,0,0,.8)" onclick="this.classList.add('hidden')">
+  <img id="lbImg" class="max-w-full max-h-[85%] rounded-lg" />
+</div>
+
+<script>
+const KEY = 'posvenda_viabilidade_v1';
+const MAX_DOC_BYTES = 2 * 1024 * 1024;
+let mem = null, toastTimer = null;
+function showToast(msg){
+  const el = document.getElementById('toast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.add('hidden'), 4500);
+}
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY)) || seed(); }catch(e){ return mem || seed(); } }
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch(e){ mem = db; showToast('Espaço do navegador cheio: as últimas alterações valem apenas nesta sessão.'); }
+}
+const uid = () => Math.random().toString(36).slice(2,10);
+const now = () => new Date().toISOString();
+const fmt = d => new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+const fmtSize = b => b < 1024 ? b + ' B' : b < 1024*1024 ? (b/1024).toFixed(1) + ' KB' : (b/(1024*1024)).toFixed(2) + ' MB';
+const esc = s => (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const initials = n => (n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+const val = id => document.getElementById(id).value.trim();
+
+const emptyReqs = () => ({volume:'', items:'', rules:'', retention:'', integration:'', infra:''});
+const DEFAULT_QUESTIONS = [
+  {id:'areas', label:'Quais áreas serão monitoradas?', type:'textarea', placeholder:'Ex.: Antecâmara, Câmara de congelados, Expedição, Docas'},
+  {id:'employees', label:'Quantidade de funcionários', type:'text', placeholder:'Ex.: 89 colaboradores'},
+  {id:'shifts', label:'Período / turnos dos funcionários', type:'text', placeholder:'Ex.: 56 diurnos e 33 noturnos'},
+  {id:'garment_tracking', label:'Haverá monitoramento de enxoval / roupas / EPIs?', type:'select', options:['','Sim','Não','A definir']},
+  {id:'garment_details', label:'Quais peças/roupas e quantidade total? (para costura das etiquetas RFID)', type:'textarea', placeholder:'Ex.: 180 japonas, 180 calças térmicas, 90 calças de moletom'},
+  {id:'has_floorplan', label:'Possui planta da empresa / galpão?', type:'select', options:['','Sim (anexada / enviar)','Não possui','Em levantamento']},
+  {id:'notes', label:'Observações adicionais do cliente', type:'textarea', placeholder:'Ex.: Normas (NR-36), infraestrutura disponível, prazos…'}
+];
+const Q_STATUS = {
+  pendente:['Aguardando envio','#71717a'],
+  enviado:['Enviado ao cliente','#d97706'],
+  respondido:['Respondido','#16a34a']
+};
+const emptyQuestionnaire = () => ({status:'pendente', sentAt:'', answeredAt:'', answers:{}, custom:[]});
+const emptyPhase = () => ({demand:'', reqs:emptyReqs(), questionnaire:emptyQuestionnaire(), images:[], files:[], comments:[], components:[], readPoints:[], demo:null});
+
+const COMP_CATS = ['Hardware','Tag / EPI','Acessório','Software','Serviço'];
+const RP_DIRS = ['Entrada e saída','Entrada','Saída'];
+const RP_INFRA = ['Rede cabeada','Wi-Fi','Energia'];
+
+function makeFrigoserv(){
+  return {
+    id:uid(), name:'Frigoserv', createdAt:now(),
+    description:'Armazenagem frigorificada — estudo de gestão de pessoas e EPIs com RFID para controle de acesso às câmaras, pausas térmicas (NR-36) e rastreabilidade.',
+    phases:{
+      poc:{
+        demand:'Oportunidade de armazenagem frigorificada para implementação de solução de gestão de pessoas e EPIs utilizando RFID.\n\nObjetivo: automatizar o controle de acesso às câmaras frigoríficas, monitorar o tempo de permanência dos colaboradores, garantir o cumprimento das pausas térmicas (NR-36) e validar a utilização individual dos EPIs.\n\nSolicitação: avaliação da capacidade de atendimento e, sendo viável, proposta técnica e comercial (com base no questionário respondido e nas plantas da unidade).',
+        reqs:{
+          volume:'89 colaboradores (56 diurnos e 33 noturnos)',
+          items:'Japonas, calças térmicas e calças de moletom (identificação individual e vínculo com colaborador)',
+          rules:'Pausas térmicas NR-36: 1h40 de atividade e 20 minutos de descanso; controle de acesso e tempo de permanência',
+          retention:'Histórico de movimentações e eventos armazenado por 5 anos',
+          integration:'Integração com sistema próprio da Frigoserv',
+          infra:'Rede cabeada e Wi-Fi disponíveis nos ambientes'
+        },
+        readPoints:[
+          {id:uid(), name:'Antecâmara', env:'Ambiente refrigerado / condensação', flow:'A confirmar na planta', dir:'Entrada e saída', infra:['Rede cabeada','Wi-Fi'], note:'Validar EPIs vinculados antes da entrada na câmara fria.'},
+          {id:uid(), name:'Câmara de congelados', env:'Frio negativo / baixa temperatura', flow:'Até 4 colaboradores simultâneos', dir:'Entrada e saída', infra:['Rede cabeada','Wi-Fi'], note:'Avaliar impacto térmico, vedação IP e sentido de passagem.'},
+          {id:uid(), name:'Sala de degelo', env:'Umidade / variação térmica', flow:'A confirmar na planta', dir:'Entrada e saída', infra:['Rede cabeada','Wi-Fi'], note:'Confirmar ponto de instalação conforme planta da unidade.'}
+        ],
+        components:[
+          {id:uid(), category:'Hardware', name:'Leitores fixos / portais RFID (modelo industrial a definir)', qty:3, area:'Antecâmara / Câmara / Degelo', supplier:'A definir', desc:'Um ponto de leitura por acesso; confirmar quantidade de antenas por vão conforme planta e fluxo simultâneo de até 4 pessoas.'},
+          {id:uid(), category:'Tag / EPI', name:'Tags RFID têxteis laváveis (japonas e calças)', qty:89, area:'EPIs individuais', supplier:'A definir', desc:'Base mínima de 1 conjunto por colaborador — recalcular após confirmar quantas peças de cada EPI cada profissional utiliza.'},
+          {id:uid(), category:'Software', name:'Middleware / regras NR-36 e retenção de 5 anos', qty:1, area:'Integração', supplier:'A definir', desc:'Controle de permanência (1h40/20 min), vínculo colaborador ↔ EPI e integração com o sistema próprio da Frigoserv.'}
+        ],
+        demo:{
+          status:'planejada', date:'', site:'Unidade Frigoserv',
+          objective:'Validar leitura simultânea de colaboradores usando EPIs (japona, calça térmica e moletom) em ambiente frio e confirmar detecção de entrada/saída.',
+          steps:[
+            {id:uid(), text:'Analisar questionário respondido e plantas dos 3 acessos', done:false},
+            {id:uid(), text:'Testar leitura de tag têxtil sob japona e roupa térmica no corpo humano', done:false},
+            {id:uid(), text:'Simular passagem simultânea de até 4 colaboradores', done:false},
+            {id:uid(), text:'Validar detecção de sentido (entrada × saída) para contagem NR-36', done:false},
+            {id:uid(), text:'Alinhar protocolo de integração com o sistema próprio da Frigoserv', done:false}
+          ],
+          result:''
+        },
+        images:[],
+        files:[],
+        questionnaire:{
+          status:'respondido',
+          sentAt:now(),
+          answeredAt:now(),
+          answers:{
+            areas:'Antecâmara, Câmara de congelados e Sala de degelo',
+            employees:'89 colaboradores',
+            shifts:'56 diurnos e 33 noturnos',
+            garment_tracking:'Sim',
+            garment_details:'Japonas, calças térmicas e calças de moletom (confirmar quantidade total de peças por colaborador para costura das tags)',
+            has_floorplan:'Sim (anexada / enviar)',
+            notes:'Cumprir pausas térmicas NR-36 (1h40 atividade / 20 min descanso) e reter histórico por 5 anos.'
+          },
+          custom:[]
+        },
+        comments:[{id:uid(), author:'Pré-venda', text:'Oportunidade cadastrada com base no briefing. Anexar o questionário respondido e as plantas da unidade na aba Arquivos.', at:now()}]
+      },
+      final:emptyPhase()
+    }
+  };
+}
+
+function seed(){
+  const mk = (name, demand, comments=[], components=[], description='') => ({id:uid(), name, description, demand, images:[], comments, components, createdAt:now()});
+  return {
+    meta:{frigoservAdded:true, descBackfilled:true},
+    projects:[
+      makeFrigoserv(),
+      mk('JBS', 'Avaliar viabilidade de RFID para rastreio de caixas na expedição.',
+         [{id:uid(), author:'Equipe', text:'Visita técnica agendada para a próxima semana.', at:now()}],
+         [{id:uid(), category:'Hardware', name:'Portal RFID', qty:4, area:'Expedição', supplier:'Zebra', desc:'Leitura automática das caixas na saída das docas.'},
+          {id:uid(), category:'Hardware', name:'Leitor de mão RFID', qty:2, area:'Estoque', supplier:'Zebra', desc:'Inventário e busca de caixas específicas.'}],
+         'Estudo de rastreamento RFID de caixas na expedição e apoio ao inventário de estoque.'),
+      mk('American Pet', ''),
+      mk('Viapol', ''),
+    ]
+  };
+}
+
+// ---------- Fases: POC (projeto inicial) e Projeto Final ----------
+const PHASES = {poc:['POC','Projeto inicial'], final:['Projeto Final','Implantação']};
+function ensureIds(list){
+  const seen = new Set();
+  let fixed = false;
+  const out = (list || []).map(item => {
+    const obj = { ...item };
+    if(!obj.id || typeof obj.id !== 'string' || seen.has(obj.id)){
+      let nid = uid();
+      while(seen.has(nid)) nid = uid();
+      obj.id = nid;
+      fixed = true;
+    }
+    seen.add(obj.id);
+    return obj;
+  });
+  return { out, fixed };
+}
+function normalizePhase(f){
+  f = f || emptyPhase();
+  f.demand = f.demand || '';
+  f.reqs = Object.assign(emptyReqs(), f.reqs || {});
+  f.questionnaire = Object.assign(emptyQuestionnaire(), f.questionnaire || {});
+  f.questionnaire.answers = f.questionnaire.answers || {};
+  let fixed = false;
+  const qr = ensureIds(f.questionnaire.custom || []); f.questionnaire.custom = qr.out; if(qr.fixed) fixed = true;
+  for(const [k, def] of [['images',null],['files',null],['comments',null],['components',{category:''}],['readPoints',{infra:[]}]]){
+    const r = ensureIds((f[k] || []).map(x => def ? { ...def, ...x } : x));
+    f[k] = r.out;
+    if(r.fixed) fixed = true;
+  }
+  if(f.demo && f.demo.steps){
+    const sr = ensureIds(f.demo.steps); f.demo.steps = sr.out; if(sr.fixed) fixed = true;
+  }
+  if(fixed) migrated = true;
+  return f;
+}
+// converte projetos no formato antigo: o conteúdo existente vira a POC
+function normalize(p){
+  p.description = p.description || '';
+  if(!p.phases){
+    p.phases = { poc:{demand:p.demand||'', images:p.images||[], comments:p.comments||[], components:p.components||[], demo:p.demo||null}, final:emptyPhase() };
+    ['demand','images','comments','components','demo'].forEach(k=>delete p[k]);
+  }
+  p.phases.poc = normalizePhase(p.phases.poc);
+  p.phases.final = normalizePhase(p.phases.final);
+  return p;
+}
+
+let db = load();
+db.meta = db.meta || {};
+let migrated = false;
+if(!db.meta.frigoservAdded){
+  if(!db.projects.some(p => (p.name||'').toLowerCase() === 'frigoserv')){
+    db.projects.unshift(makeFrigoserv());
+  }
+  db.meta.frigoservAdded = true;
+  migrated = true;
+}
+db.projects.forEach(normalize);
+if(!db.meta.descBackfilled){
+  const defaults = {
+    frigoserv:'Armazenagem frigorificada — estudo de gestão de pessoas e EPIs com RFID para controle de acesso às câmaras, pausas térmicas (NR-36) e rastreabilidade.',
+    jbs:'Estudo de rastreamento RFID de caixas na expedição e apoio ao inventário de estoque.'
+  };
+  db.projects.forEach(p=>{
+    const d = defaults[(p.name||'').toLowerCase()];
+    if(d && !p.description){ p.description = d; }
+  });
+  db.meta.descBackfilled = true;
+  migrated = true;
+}
+if(migrated) save();
+
+let currentId = db.projects[0]?.id || null;
+let editingDesc = false, editingDemand = false, editingReqs = false, editingQ = false;
+let renaming = false;
+let subTab = 'questionario', addingComp = false, editingCompId = null, compCatFilter = '';
+let addingRp = false, editingRpId = null, editingDemo = false, phase = 'poc';
+const cur = () => db.projects.find(p=>p.id===currentId);
+const ph = () => cur().phases[phase];
+function resetEditing(){
+  editingDesc=false; editingDemand=false; editingReqs=false; editingQ=false; renaming=false;
+  addingComp=false; editingCompId=null; compCatFilter='';
+  addingRp=false; editingRpId=null; editingDemo=false;
+}
+function setPhase(k){ phase=k; resetEditing(); renderMain(); }
+
+// cor fixa por nome, usada quando o projeto ainda não tem logo
+const COLORS = ['#dc2626','#16a34a','#b91c1c','#9333ea','#ea580c','#404040','#ca8a04','#db2777'];
+const colorFor = n => COLORS[[...(n||'')].reduce((a,c)=>a+c.charCodeAt(0),0) % COLORS.length];
+function logoHtml(p, cls=''){
+  return p.logo
+    ? `<span class="logo ${cls}"><img src="${p.logo}" alt="${esc(p.name)}" /></span>`
+    : `<span class="logo ${cls}" style="background:${colorFor(p.name)}">${esc(initials(p.name))}</span>`;
+}
+
+// ---------- Abas ----------
+function renderTabs(){
+  document.getElementById('tabs').innerHTML = db.projects.map(p=>`
+    <button class="tab ${p.id===currentId?'active':''}" onclick="select('${p.id}')" title="${esc(p.name)}">
+      ${logoHtml(p)}
+      <span class="truncate">${esc(p.name)}</span>
+    </button>`).join('') || `<p class="text-xs text-neutral-500">Nenhum projeto.</p>`;
+}
+function select(id){ currentId=id; resetEditing(); phase='poc'; subTab='questionario'; render(); }
+
+// ---------- Projeto ----------
+function renderMain(){
+  const p = cur(), m = document.getElementById('main'), f = p ? ph() : null;
+  if(!p){ m.innerHTML = `<div class="text-center text-neutral-500 mt-20">Crie um projeto para começar.</div>`; return; }
+  const totalFiles = f.images.length + (f.files||[]).length;
+  const qObj = f.questionnaire || emptyQuestionnaire();
+  const qTotal = DEFAULT_QUESTIONS.length + (qObj.custom||[]).length;
+  const qAnswered = DEFAULT_QUESTIONS.filter(q=>(qObj.answers?.[q.id]||'').trim()).length + (qObj.custom||[]).filter(q=>(q.answer||'').trim()).length;
+  m.innerHTML = `
+  <div class="max-w-5xl mx-auto space-y-4">
+    <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+      ${renaming ? `
+        <div class="flex gap-2 flex-1 min-w-0">
+          <input id="renameInp" class="inp" value="${esc(p.name)}" onkeydown="if(event.key==='Enter')saveName()" />
+          <button class="btn btn-primary" onclick="saveName()">Salvar</button>
+          <button class="btn" onclick="renaming=false;renderMain()">Cancelar</button>
+        </div>` : `
+        <div class="flex items-center gap-3.5 min-w-0">
+          <label class="relative cursor-pointer group" title="Clique para ${p.logo?'trocar':'adicionar'} a logo">
+            ${logoHtml(p,'logo-lg')}
+            <span class="absolute inset-0 rounded-xl flex items-center justify-center text-xs font-medium opacity-0 group-hover:opacity-100" style="background:rgba(15,23,42,.65);color:#fff">${p.logo?'Trocar':'+ Logo'}</span>
+            <input type="file" accept="image/*" class="hidden" onchange="setLogo(this.files[0]);this.value=''" />
+          </label>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-xl font-bold text-slate-900 truncate">${esc(p.name)}</h2>
+            </div>
+            <p class="text-xs text-slate-500">Criado em ${fmt(p.createdAt)}</p>
+            ${p.logo ? `<button class="text-xs hover:underline text-red-600 mt-0.5" onclick="removeLogo()">Remover logo</button>` : ''}
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <button class="btn" onclick="renaming=true;renderMain()">Renomear</button>
+          <button class="btn text-red-600 hover:bg-red-50" onclick="deleteProject()">Excluir</button>
+        </div>`}
+    </div>
+
+    <section class="card p-4 space-y-2 min-w-0">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Descrição geral do projeto</h3>
+        ${editingDesc ? '' : `<button type="button" class="text-xs font-semibold text-red-600 hover:underline shrink-0 whitespace-nowrap ml-auto" onclick="editingDesc=true;renderMain()">${p.description?'Editar':'+ Adicionar descrição'}</button>`}
+      </div>
+      ${editingDesc ? `
+        <textarea id="projDescEdit" class="inp" rows="3" placeholder="Resuma o cliente, o segmento e o objetivo geral deste projeto…">${esc(p.description)}</textarea>
+        <div class="flex justify-end gap-2">
+          <button class="btn" onclick="editingDesc=false;renderMain()">Cancelar</button>
+          <button class="btn btn-primary" onclick="saveDesc()">Salvar</button>
+        </div>` : `
+        <p class="text-sm whitespace-pre-wrap break-words ${p.description?'text-slate-700':'text-slate-400'}">${esc(p.description)||'Nenhuma descrição geral adicionada ainda.'}</p>`}
+    </section>
+
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+      ${Object.entries(PHASES).map(([k,[l,sub]])=>`
+        <button onclick="setPhase('${k}')"
+          class="rounded-xl flex-1 sm:flex-initial min-w-[140px] sm:min-w-[185px] px-4 py-2.5 text-left transition-all ${phase===k ? 'bg-slate-900 text-white border border-slate-900 shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-400'}">
+          <div class="font-semibold text-sm flex items-center justify-between gap-2">${l}${phase===k?'<span class="w-2 h-2 rounded-full bg-red-500"></span>':''}</div>
+          <div class="text-xs ${phase===k ? 'text-slate-300' : 'text-slate-500'}">${sub}</div>
+        </button>`).join('')}
+    </div>
+
+    <div class="card overflow-hidden">
+      <nav class="flex overflow-x-auto sm:flex-wrap gap-1 px-2 pt-1.5 border-b border-slate-200 bg-slate-50/70">
+        ${[
+          ['questionario','Questionário',`${qAnswered}/${qTotal}`],
+          ['componentes','Componentes',(f.components||[]).length],
+          ['pontos','Pontos de leitura',(f.readPoints||[]).length],
+          ['demo','Demonstração',null],
+          ['demanda','Demanda',null],
+          ['arquivos','Arquivos',totalFiles],
+          ['comentarios','Comentários',f.comments.length]
+        ].map(([k,l,n])=>`<button onclick="subTab='${k}';renderMain()" class="shrink-0 px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap border-b-2 transition-colors ${subTab===k?'font-semibold text-red-600 bg-white rounded-t-lg':'text-slate-600 hover:text-slate-900'}"
+              style="border-color:${subTab===k?'#dc2626':'transparent'}">${l}${n!==null?` <span class="text-xs px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">${n}</span>`:''}</button>`).join('')}
+      </nav>
+    </div>
+
+    ${subTab==='questionario' ? questionnaireHtml(f) : ''}
+
+    ${subTab==='componentes' ? componentsHtml(f) : ''}
+
+    ${subTab==='pontos' ? readPointsHtml(f) : ''}
+
+    ${subTab==='demo' ? demoHtml(f) : ''}
+
+    ${subTab==='demanda' ? demandHtml(f) : ''}
+
+    ${subTab==='arquivos' ? filesHtml(f) : ''}
+
+    ${subTab==='comentarios' ? `
+    <section class="card p-4 space-y-3">
+      <h3 class="font-semibold text-slate-900">Comentários (${f.comments.length})</h3>
+      <div class="space-y-2">
+        ${f.comments.map(c=>`
+          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="text-xs min-w-0 flex-1"><b>${esc(c.author)}</b> <span class="text-slate-500">· ${fmt(c.at)}</span></div>
+              <div class="row-actions"><button type="button" class="hover:underline text-red-600" onclick="deleteComment('${c.id}')">Apagar</button></div>
+            </div>
+            <p class="text-sm text-slate-800 whitespace-pre-wrap mt-1">${esc(c.text)}</p>
+          </div>`).join('') || `<p class="text-xs text-slate-500">Sem comentários ainda.</p>`}
+      </div>
+      <div class="space-y-2 pt-2 border-t border-slate-200">
+        <input id="cAuthor" class="inp" placeholder="Seu nome" value="${esc(localAuthor())}" />
+        <textarea id="cText" class="inp" rows="3" placeholder="Escreva um comentário… (Ctrl+Enter envia)"
+          onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey))addComment()"></textarea>
+        <div class="flex justify-end"><button class="btn btn-primary" onclick="addComment()">Comentar</button></div>
+      </div>
+    </section>` : ''}
+  </div>`;
+}
+
+// ---------- Componentes ----------
+function componentsHtml(p){
+  const all = p.components || [];
+  const total = all.reduce((a,c)=>a+(+c.qty||0),0);
+  const usedCats = [...new Set(all.map(c=>c.category).filter(Boolean))];
+  if(compCatFilter && !usedCats.includes(compCatFilter)) compCatFilter = '';
+  const comps = compCatFilter ? all.filter(c=>c.category===compCatFilter) : all;
+  const areas = [...new Set([...(p.readPoints||[]).map(r=>r.name), ...all.map(c=>c.area)].filter(Boolean))];
+  return `
+  <section class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold text-slate-900">Componentes</h3>
+      <span class="text-xs text-slate-500">${all.length} ${all.length===1?'item':'itens'} · ${total} unidades</span>
+    </div>
+    ${usedCats.length ? `<div class="flex flex-wrap gap-1.5">
+      <button onclick="compCatFilter='';renderMain()" class="text-xs px-2.5 py-1 rounded-full border ${!compCatFilter?'border-slate-900 bg-slate-900 text-white font-semibold':'border-slate-200 text-slate-600 hover:border-slate-400 bg-white'}">Todos (${all.length})</button>
+      ${usedCats.map(cat=>`<button onclick="compCatFilter='${esc(cat)}';renderMain()" class="text-xs px-2.5 py-1 rounded-full border ${compCatFilter===cat?'border-slate-900 bg-slate-900 text-white font-semibold':'border-slate-200 text-slate-600 hover:border-slate-400 bg-white'}">${esc(cat)} (${all.filter(c=>c.category===cat).length})</button>`).join('')}
+    </div>` : ''}
+    <datalist id="areaList">${areas.map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+    <datalist id="supplierList">${[...new Set(db.projects.flatMap(x=>Object.values(x.phases||{}).flatMap(f=>(f.components||[]).map(c=>c.supplier))).filter(Boolean))].map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
+    <div class="space-y-2">
+      ${comps.map(c => editingCompId===c.id ? compForm(c) : `
+        <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 flex gap-3">
+          <div class="shrink-0 w-14 h-14 rounded-lg flex flex-col items-center justify-center bg-white border border-slate-200 text-slate-900">
+            <span class="text-lg font-bold leading-none">${esc(String(c.qty))}</span><span class="text-xs text-slate-500">un.</span>
+          </div>
+          <div class="flex-1 min-w-0 space-y-1">
+            <div class="flex items-start justify-between gap-3">
+              <div class="font-medium text-slate-900 flex-1 min-w-0 break-words">${esc(c.name)}</div>
+              <div class="row-actions">
+                <button type="button" class="hover:underline cursor-pointer text-slate-700" data-id="${esc(c.id)}" onclick="editComp(this.dataset.id)">Editar</button>
+                <button type="button" class="hover:underline cursor-pointer text-red-600" data-id="${esc(c.id)}" onclick="deleteComp(this.dataset.id)">Apagar</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${c.category?`<span class="inline-block text-xs px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-800 font-medium">${esc(c.category)}</span>`:''}
+              ${c.area?`<span class="inline-block text-xs px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">${esc(c.area)}</span>`:''}
+              ${c.supplier?`<span class="inline-block text-xs px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">${esc(c.supplier)}</span>`:''}
+            </div>
+            ${c.desc?`<p class="text-sm text-slate-600 whitespace-pre-wrap">${esc(c.desc)}</p>`:''}
+          </div>
+        </div>`).join('') || (addingComp ? '' : `<p class="text-xs text-slate-500">${compCatFilter?'Nenhum componente nesta categoria.':'Nenhum componente adicionado ainda.'}</p>`)}
+      ${addingComp ? compForm(null) : `
+        <button type="button" onclick="addingComp=true;editingCompId=null;renderMain()" class="w-full py-2.5 rounded-lg bg-slate-50 border-2 border-dashed border-slate-300 text-sm font-medium text-slate-600 hover:border-red-600 hover:text-red-600 hover:bg-white transition-colors">+ Adicionar componente</button>`}
+    </div>
+  </section>`;
+}
+function editComp(id){ editingCompId = id; addingComp = false; renderMain(); }
+function compForm(c){
+  c = c || {category:'Hardware', name:'', qty:1, area:'', supplier:'', desc:''};
+  return `
+  <div class="border-2 border-slate-800 bg-white rounded-lg p-3.5 space-y-2">
+    <div class="grid grid-cols-1 sm:grid-cols-6 gap-2">
+      <label class="sm:col-span-2 text-xs text-neutral-500 space-y-1">Tipo
+        <select id="fCat" class="inp">
+          <option value="">Sem categoria</option>
+          ${COMP_CATS.map(cat=>`<option value="${cat}" ${c.category===cat?'selected':''}>${cat}</option>`).join('')}
+        </select></label>
+      <label class="sm:col-span-3 text-xs text-neutral-500 space-y-1">Produto
+        <input id="fName" class="inp" placeholder="Ex.: Portal RFID" value="${esc(c.name)}" /></label>
+      <label class="sm:col-span-1 text-xs text-neutral-500 space-y-1">Quantidade
+        <input id="fQty" class="inp" type="number" min="1" value="${esc(String(c.qty))}" /></label>
+      <label class="sm:col-span-3 text-xs text-neutral-500 space-y-1">Área de uso
+        <input id="fArea" class="inp" list="areaList" placeholder="Ex.: Câmara de congelados" value="${esc(c.area)}" /></label>
+      <label class="sm:col-span-3 text-xs text-neutral-500 space-y-1">Fornecedor
+        <input id="fSupplier" class="inp" list="supplierList" placeholder="Ex.: Zebra / distribuidor" value="${esc(c.supplier)}" /></label>
+    </div>
+    <label class="block text-xs text-neutral-500 space-y-1">Por que será utilizado
+      <textarea id="fDesc" class="inp" rows="3" placeholder="Ex.: Leitura automática dos paletes na saída das docas">${esc(c.desc)}</textarea></label>
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn" onclick="addingComp=false;editingCompId=null;renderMain()">Cancelar</button>
+      <button type="button" class="btn btn-primary" data-id="${esc(c.id||'')}" onclick="saveComp(this.dataset.id||null)">${c.id?'Salvar':'Adicionar'}</button>
+    </div>
+  </div>`;
+}
+function saveComp(id){
+  const nameEl = document.getElementById('fName');
+  const name = nameEl.value.trim(); if(!name){ nameEl.focus(); nameEl.style.borderColor='#dc2626'; return; }
+  const data = {category:val('fCat'), name, qty: Math.max(1, parseInt(val('fQty'))||1), area:val('fArea'), supplier:val('fSupplier'), desc:val('fDesc')};
+  const p = ph(); p.components = p.components || [];
+  if(id){
+    const target = p.components.find(c=>String(c.id)===String(id));
+    if(target) Object.assign(target, data);
+  } else {
+    p.components.push({id:uid(), ...data});
+  }
+  addingComp=false; editingCompId=null; save(); renderMain();
+}
+function deleteComp(id){ askConfirm('Apagar este componente?', () => { const p=ph(); p.components=(p.components||[]).filter(c=>String(c.id)!==String(id)); if(String(editingCompId)===String(id)) editingCompId=null; save(); renderMain(); }); }
+
+// ---------- Pontos de leitura / Ambientes ----------
+function readPointsHtml(p){
+  const rps = p.readPoints || [];
+  return `
+  <section class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold text-slate-900">Pontos de leitura / Ambientes</h3>
+      <span class="text-xs text-slate-500">${rps.length} ${rps.length===1?'ponto':'pontos'}</span>
+    </div>
+    <div class="space-y-2">
+      ${rps.map(r => editingRpId===r.id ? rpForm(r) : `
+        <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 space-y-2">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+              <div class="font-medium text-slate-900 break-words">${esc(r.name)}</div>
+              ${r.dir?`<span class="text-xs px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-800 font-medium">${esc(r.dir)}</span>`:''}
+            </div>
+            <div class="row-actions">
+              <button type="button" class="hover:underline text-slate-700" onclick="editingRpId='${r.id}';addingRp=false;renderMain()">Editar</button>
+              <button type="button" class="hover:underline text-red-600" onclick="deleteRp('${r.id}')">Apagar</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <div><span class="text-slate-500">Ambiente / condição:</span> <span class="text-slate-900">${esc(r.env)||'—'}</span></div>
+            <div><span class="text-slate-500">Fluxo simultâneo:</span> <span class="text-slate-900">${esc(r.flow)||'—'}</span></div>
+          </div>
+          ${(r.infra||[]).length ? `<div class="flex flex-wrap gap-1.5">${r.infra.map(i=>`<span class="text-xs px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">${esc(i)}</span>`).join('')}</div>` : ''}
+          ${r.note?`<p class="text-sm text-slate-600 whitespace-pre-wrap">${esc(r.note)}</p>`:''}
+        </div>`).join('') || (addingRp ? '' : `<p class="text-xs text-slate-500">Nenhum ponto de leitura cadastrado. Ex.: Antecâmara, Câmara de congelados, Sala de degelo.</p>`)}
+      ${addingRp ? rpForm(null) : `
+        <button onclick="addingRp=true;editingRpId=null;renderMain()" class="w-full py-2.5 rounded-lg bg-slate-50 border-2 border-dashed border-slate-300 text-sm font-medium text-slate-600 hover:border-red-600 hover:text-red-600 hover:bg-white transition-colors">+ Adicionar ponto de leitura</button>`}
+    </div>
+  </section>`;
+}
+function rpForm(r){
+  r = r || {name:'', env:'', flow:'', dir:'Entrada e saída', infra:[], note:''};
+  return `
+  <div class="border-2 border-slate-800 bg-white rounded-lg p-3.5 space-y-2">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <label class="text-xs text-neutral-500 space-y-1">Nome do ponto / acesso
+        <input id="rpName" class="inp" placeholder="Ex.: Câmara de congelados" value="${esc(r.name)}" /></label>
+      <label class="text-xs text-neutral-500 space-y-1">Sentido de leitura
+        <select id="rpDir" class="inp">${RP_DIRS.map(d=>`<option ${r.dir===d?'selected':''}>${d}</option>`).join('')}</select></label>
+      <label class="text-xs text-neutral-500 space-y-1">Ambiente / condição crítica
+        <input id="rpEnv" class="inp" placeholder="Ex.: Frio negativo, condensação, porta rápida" value="${esc(r.env)}" /></label>
+      <label class="text-xs text-neutral-500 space-y-1">Fluxo simultâneo esperado
+        <input id="rpFlow" class="inp" placeholder="Ex.: Até 4 colaboradores" value="${esc(r.flow)}" /></label>
+    </div>
+    <div class="space-y-1">
+      <div class="text-xs text-neutral-500">Infraestrutura disponível no ponto</div>
+      <div class="flex flex-wrap gap-3 text-sm">
+        ${RP_INFRA.map(i=>`<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="rpInfra accent-red-600" value="${esc(i)}" ${(r.infra||[]).includes(i)?'checked':''} />${esc(i)}</label>`).join('')}
+      </div>
+    </div>
+    <label class="block text-xs text-neutral-500 space-y-1">Observações
+      <textarea id="rpNote" class="inp" rows="2" placeholder="Ex.: Largura do vão, distância das antenas, restrições de fixação">${esc(r.note)}</textarea></label>
+    <div class="flex justify-end gap-2">
+      <button class="btn" onclick="addingRp=false;editingRpId=null;renderMain()">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveRp(${r.id?`'${r.id}'`:'null'})">${r.id?'Salvar':'Adicionar'}</button>
+    </div>
+  </div>`;
+}
+function saveRp(id){
+  const nameEl = document.getElementById('rpName');
+  const name = nameEl.value.trim(); if(!name){ nameEl.focus(); nameEl.style.borderColor='#dc2626'; return; }
+  const infra = [...document.querySelectorAll('.rpInfra:checked')].map(el=>el.value);
+  const data = {name, dir:val('rpDir'), env:val('rpEnv'), flow:val('rpFlow'), infra, note:val('rpNote')};
+  const p = ph(); p.readPoints = p.readPoints || [];
+  if(id){ Object.assign(p.readPoints.find(r=>r.id===id), data); }
+  else { p.readPoints.push({id:uid(), ...data}); }
+  addingRp=false; editingRpId=null; save(); renderMain();
+}
+function deleteRp(id){ askConfirm('Apagar este ponto de leitura?', () => { const p=ph(); p.readPoints=p.readPoints.filter(r=>r.id!==id); save(); renderMain(); }); }
+
+// ---------- Questionário RFID (Envio e Resposta do Cliente) ----------
+function questionnaireHtml(f){
+  const q = f.questionnaire = Object.assign(emptyQuestionnaire(), f.questionnaire || {});
+  q.answers = q.answers || {};
+  q.custom = q.custom || [];
+  const [stLabel, stColor] = Q_STATUS[q.status] || Q_STATUS.pendente;
+  return `
+  <section class="card p-4 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 class="font-semibold text-slate-900">Questionário de especificação RFID</h3>
+        <span class="text-xs px-2.5 py-0.5 rounded-full border font-medium bg-white" style="color:${stColor};border-color:${stColor}">${stLabel}</span>
+      </div>
+      <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+        <button type="button" class="btn" onclick="copyQuestionnaireText()" title="Copiar perguntas para enviar por WhatsApp ou e-mail">Copiar texto</button>
+        <button type="button" class="btn" onclick="exportClientForm()" title="Baixar formulário HTML para o cliente preencher">Formulário p/ cliente</button>
+        <button type="button" class="btn" onclick="openImportQ()" title="Importar resposta preenchida pelo cliente">Importar resposta</button>
+        ${editingQ ? '' : `<button type="button" class="btn btn-primary" onclick="editingQ=true;renderMain()">Editar respostas</button>`}
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+      <span>Status:</span>
+      ${Object.entries(Q_STATUS).map(([k,[l,c]])=>`
+        <button type="button" onclick="setQStatus('${k}')" class="px-2.5 py-1 rounded-full bg-white transition-colors ${q.status===k?'font-semibold shadow-sm':'opacity-70 hover:opacity-100'}"
+          style="border:${q.status===k?'2px':'1px'} solid ${c};color:${c}">${l}</button>`).join('')}
+      ${q.sentAt ? `<span class="ml-auto">Enviado: ${fmt(q.sentAt)}</span>` : ''}
+      ${q.answeredAt ? `<span class="${q.sentAt?'':'ml-auto'}">Respondido: ${fmt(q.answeredAt)}</span>` : ''}
+    </div>
+
+    ${editingQ ? `
+      <div class="space-y-3 pt-1">
+        ${DEFAULT_QUESTIONS.map(item=>`
+          <label class="block text-xs text-neutral-600 space-y-1">
+            <span class="font-medium">${esc(item.label)}</span>
+            ${item.type==='select' ? `
+              <select id="q_${item.id}" class="inp">
+                ${item.options.map(opt=>`<option value="${esc(opt)}" ${(q.answers[item.id]||'')===opt?'selected':''}>${esc(opt||'Selecione…')}</option>`).join('')}
+              </select>` :
+            item.type==='textarea' ? `
+              <textarea id="q_${item.id}" class="inp" rows="2" placeholder="${esc(item.placeholder)}">${esc(q.answers[item.id]||'')}</textarea>` : `
+              <input id="q_${item.id}" class="inp" placeholder="${esc(item.placeholder)}" value="${esc(q.answers[item.id]||'')}" />`}
+          </label>`).join('')}
+        ${q.custom.map((c,i)=>`
+          <div class="border border-slate-200 rounded-lg p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-slate-600">Pergunta extra ${i+1}: ${esc(c.label)}</span>
+              <button type="button" class="text-xs hover:underline text-red-600" onclick="deleteCustomQ('${c.id}')">Remover</button>
+            </div>
+            <textarea id="qc_${c.id}" class="inp" rows="2" placeholder="Resposta do cliente…">${esc(c.answer||'')}</textarea>
+          </div>`).join('')}
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+          <button type="button" class="btn" onclick="editingQ=false;renderMain()">Cancelar</button>
+          <button type="button" class="btn btn-primary" onclick="saveQuestionnaire()">Salvar respostas</button>
+        </div>
+      </div>` : `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ${DEFAULT_QUESTIONS.map(item=>`
+          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 ${item.type==='textarea'?'sm:col-span-2':''}">
+            <div class="text-xs font-medium text-slate-500">${esc(item.label)}</div>
+            <div class="text-sm text-slate-800 whitespace-pre-wrap mt-1">${esc(q.answers[item.id])||'<span class="text-slate-400">Aguardando resposta…</span>'}</div>
+          </div>`).join('')}
+        ${q.custom.map(c=>`
+          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 sm:col-span-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-medium text-slate-500">${esc(c.label)}</div>
+              <button type="button" class="text-xs hover:underline text-red-600" onclick="deleteCustomQ('${c.id}')">Apagar</button>
+            </div>
+            <div class="text-sm text-slate-800 whitespace-pre-wrap mt-1">${esc(c.answer)||'<span class="text-slate-400">Aguardando resposta…</span>'}</div>
+          </div>`).join('')}
+      </div>`}
+
+    <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-200">
+      <input id="newCustomQInp" class="inp" placeholder="Adicionar pergunta específica para este projeto… (Enter adiciona)" onkeydown="if(event.key==='Enter')addCustomQ()" />
+      <button type="button" class="btn shrink-0" onclick="addCustomQ()">+ Pergunta</button>
+    </div>
+  </section>`;
+}
+
+function setQStatus(s){
+  const q = ph().questionnaire;
+  q.status = s;
+  if(s==='enviado' && !q.sentAt) q.sentAt = now();
+  if(s==='respondido' && !q.answeredAt) q.answeredAt = now();
+  save(); renderMain();
+}
+function saveQuestionnaire(){
+  const q = ph().questionnaire;
+  DEFAULT_QUESTIONS.forEach(item=>{ q.answers[item.id] = val('q_'+item.id); });
+  (q.custom||[]).forEach(c=>{ c.answer = val('qc_'+c.id); });
+  const hasAny = DEFAULT_QUESTIONS.some(item=>(q.answers[item.id]||'').trim()) || (q.custom||[]).some(c=>(c.answer||'').trim());
+  if(hasAny){ q.status = 'respondido'; q.answeredAt = now(); }
+  editingQ = false; save(); renderMain();
+}
+function addCustomQ(){
+  const inp = document.getElementById('newCustomQInp');
+  const label = inp.value.trim(); if(!label) return;
+  ph().questionnaire.custom.push({id:uid(), label, answer:''});
+  save(); renderMain(); document.getElementById('newCustomQInp')?.focus();
+}
+function deleteCustomQ(id){
+  askConfirm('Apagar esta pergunta extra?', () => {
+    const q = ph().questionnaire;
+    q.custom = (q.custom||[]).filter(c=>c.id!==id);
+    save(); renderMain();
+  });
+}
+function copyQuestionnaireText(){
+  const p = cur(), q = ph().questionnaire;
+  const lines = [
+    `QUESTIONÁRIO RFID — ${p.name} (${PHASES[phase][1]})`,
+    `Por favor, responda às perguntas abaixo:`,
+    ''
+  ];
+  DEFAULT_QUESTIONS.forEach((item,i)=> lines.push(`${i+1}. ${item.label}\nR: ${(q.answers[item.id]||'').trim() || '________'}\n`));
+  (q.custom||[]).forEach((c,i)=> lines.push(`${DEFAULT_QUESTIONS.length+i+1}. ${c.label}\nR: ${(c.answer||'').trim() || '________'}\n`));
+  const txt = lines.join('\n');
+  if(navigator.clipboard?.writeText){
+    navigator.clipboard.writeText(txt).then(()=>showToast('Questionário copiado! Cole no WhatsApp ou e-mail para enviar ao cliente.')).catch(()=>showToast('Não foi possível copiar automaticamente.'));
+  } else {
+    showToast('Copie manualmente usando o formulário para cliente.');
+  }
+  if(q.status==='pendente'){ q.status='enviado'; q.sentAt=now(); save(); renderMain(); }
+}
+function exportClientForm(){
+  const p = cur(), q = ph().questionnaire;
+  const slug = (p.name||'projeto').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'projeto';
+  const allQs = [
+    ...DEFAULT_QUESTIONS.map(x=>({id:x.id, label:x.label, type:x.type, options:x.options||[], placeholder:x.placeholder||'', value:q.answers[x.id]||''})),
+    ...(q.custom||[]).map(c=>({id:'custom_'+c.id, customId:c.id, label:c.label, type:'textarea', options:[], placeholder:'Sua resposta…', value:c.answer||''}))
+  ];
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Questionário RFID — ${esc(p.name)}</title>
+<style>*{box-sizing:border-box}body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:12px}.box{max-width:680px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;box-shadow:0 4px 12px rgba(15,23,42,.06)}.head{background:#0f172a;color:#fff;padding:18px 20px}.head h1{margin:0 0 4px;font-size:18px;color:#fff}.head p{margin:0;font-size:13px;color:#cbd5e1}.body{padding:16px 20px}label{display:block;margin-bottom:14px;font-size:13px;font-weight:600;color:#334155}input,textarea,select{width:100%;margin-top:6px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;font-family:inherit;background:#f8fafc;color:#0f172a}input:focus,textarea:focus,select:focus{outline:none;background:#fff;border-color:#dc2626}.actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}button{width:100%;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid #dc2626;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;font-size:14px}button.sec{background:#fff;color:#1e293b;border-color:#cbd5e1}#msg{margin-top:12px;font-size:13px;color:#16a34a;font-weight:600}@media(min-width:600px){body{padding:24px}.head{padding:20px 24px}.body{padding:24px}.head h1{font-size:20px}input,textarea,select{font-size:14px}.actions{flex-direction:row}button{width:auto}}</style>
+</head><body><div class="box"><div class="head"><h1>Questionário de Especificação RFID</h1><p>Projeto: <b>${esc(p.name)}</b></p></div><div class="body"><form id="f"></form>
+<div class="actions"><button type="button" onclick="baixar()">Salvar e baixar respostas (.json)</button><button type="button" class="sec" onclick="copiar()">Copiar código de resposta</button></div><div id="msg"></div></div></div>
+<script>
+const QS=${JSON.stringify(allQs).replace(/</g,'\\u003c')};
+const f=document.getElementById('f');
+QS.forEach(q=>{const l=document.createElement('label');l.textContent=q.label;let el;if(q.type==='select'){el=document.createElement('select');q.options.forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o||'Selecione…';if(o===q.value)op.selected=true;el.appendChild(op);});}else{el=document.createElement(q.type==='textarea'?'textarea':'input');if(q.type==='textarea')el.rows=3;el.placeholder=q.placeholder||'';el.value=q.value||'';}el.id='inp_'+q.id;l.appendChild(el);f.appendChild(l);});
+function payload(){const answers={},custom={};QS.forEach(q=>{const v=document.getElementById('inp_'+q.id).value.trim();if(q.customId)custom[q.customId]=v;else answers[q.id]=v;});return{project:${JSON.stringify(p.name)},answeredAt:new Date().toISOString(),answers,custom};}
+function baixar(){const b=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='resposta-${slug}.json';a.click();document.getElementById('msg').textContent='Arquivo baixado! Envie este arquivo .json de volta para a equipe.';}
+function copiar(){navigator.clipboard?.writeText(JSON.stringify(payload())).then(()=>{document.getElementById('msg').textContent='Código copiado! Cole na conversa para enviar de volta.';});}
+<\/script></body></html>`;
+  const blob = new Blob([html], {type:'text/html;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `questionario-${slug}.html`;
+  a.click();
+  if(q.status==='pendente'){ q.status='enviado'; q.sentAt=now(); save(); renderMain(); }
+  showToast('Formulário baixado! Envie o arquivo HTML ao cliente e depois importe o .json de resposta.');
+}
+function openImportQ(){ document.getElementById('importQText').value=''; document.getElementById('importQModal').classList.remove('hidden'); }
+function closeImportQ(){ document.getElementById('importQModal').classList.add('hidden'); }
+function applyImportedQ(raw){
+  try{
+    const data = JSON.parse(raw);
+    const q = ph().questionnaire;
+    if(data.answers && typeof data.answers==='object'){
+      Object.entries(data.answers).forEach(([k,v])=>{ if(typeof v==='string') q.answers[k]=v; });
+    }
+    if(data.custom && typeof data.custom==='object'){
+      (q.custom||[]).forEach(c=>{ if(typeof data.custom[c.id]==='string') c.answer=data.custom[c.id]; });
+    }
+    q.status = 'respondido';
+    q.answeredAt = data.answeredAt || now();
+    save(); closeImportQ(); renderMain();
+    showToast('Respostas do cliente importadas e salvas no projeto!');
+  }catch(e){
+    showToast('Formato inválido. Use o arquivo .json ou o código gerado pelo formulário.');
+  }
+}
+function importClientJsonFile(file){
+  if(!file) return;
+  const r = new FileReader();
+  r.onload = e => applyImportedQ(e.target.result);
+  r.readAsText(file);
+}
+function importClientPaste(){
+  const txt = document.getElementById('importQText').value.trim();
+  if(txt) applyImportedQ(txt);
+}
+
+// ---------- Demanda + Requisitos e regras de negócio ----------
+const REQ_FIELDS = [
+  ['volume','Volume / turnos','Ex.: 89 colaboradores (56 diurnos e 33 noturnos)'],
+  ['items','Itens / tags rastreados','Ex.: Japonas, calças térmicas e de moletom'],
+  ['rules','Regras operacionais / normas','Ex.: Pausas térmicas NR-36: 1h40 × 20 min'],
+  ['retention','Retenção / rastreabilidade','Ex.: Histórico armazenado por 5 anos'],
+  ['integration','Integração','Ex.: Integração com sistema próprio / API'],
+  ['infra','Infraestrutura geral','Ex.: Rede cabeada e Wi-Fi disponíveis']
+];
+function demandHtml(f){
+  const reqs = f.reqs || emptyReqs();
+  return `
+  <section class="card p-4 space-y-2">
+    <div class="flex items-center justify-between">
+      <h3 class="font-semibold text-slate-900">Descrição da demanda</h3>
+      ${editingDemand ? '' : `<button class="btn" onclick="editingDemand=true;renderMain()">Editar</button>`}
+    </div>
+    ${editingDemand ? `
+      <textarea id="demandEdit" class="inp" rows="6">${esc(f.demand)}</textarea>
+      <div class="flex justify-end gap-2">
+        <button class="btn" onclick="editingDemand=false;renderMain()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveDemand()">Salvar</button>
+      </div>` :
+      `<p class="text-sm whitespace-pre-wrap">${esc(f.demand) || '<span class="text-neutral-500">Nenhuma demanda descrita ainda.</span>'}</p>`}
+  </section>
+
+  <section class="card p-4 space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="font-semibold text-slate-900">Requisitos e regras de negócio</h3>
+      ${editingReqs ? '' : `<button class="btn" onclick="editingReqs=true;renderMain()">Editar</button>`}
+    </div>
+    ${editingReqs ? `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        ${REQ_FIELDS.map(([k,l,ph])=>`
+          <label class="text-xs text-neutral-500 space-y-1">${l}
+            <textarea id="req_${k}" class="inp" rows="2" placeholder="${ph}">${esc(reqs[k])}</textarea></label>`).join('')}
+      </div>
+      <div class="flex justify-end gap-2">
+        <button class="btn" onclick="editingReqs=false;renderMain()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveReqs()">Salvar</button>
+      </div>` : `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ${REQ_FIELDS.map(([k,l])=>`
+          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-2.5 min-w-0">
+            <div class="text-xs font-medium text-slate-500">${l}</div>
+            <div class="text-sm text-slate-800 whitespace-pre-wrap mt-0.5">${esc(reqs[k])||'<span class="text-slate-400">—</span>'}</div>
+          </div>`).join('')}
+      </div>`}
+  </section>`;
+}
+function saveReqs(){
+  const reqs = {};
+  REQ_FIELDS.forEach(([k])=> reqs[k] = val('req_'+k));
+  ph().reqs = reqs; editingReqs=false; save(); renderMain();
+}
+
+// ---------- Arquivos (Imagens + Documentos / Plantas) ----------
+function fileIcon(name){
+  const ext = (name.split('.').pop()||'').toLowerCase();
+  if(ext==='pdf') return '📕';
+  if(['xls','xlsx','csv'].includes(ext)) return '📗';
+  if(['doc','docx','txt'].includes(ext)) return '📘';
+  if(['dwg','dxf'].includes(ext)) return '📐';
+  if(['zip','rar','7z'].includes(ext)) return '🗜️';
+  return '📄';
+}
+function filesHtml(f){
+  const docs = f.files || [];
+  return `
+  <section class="card p-4 space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-semibold text-slate-900">Imagens (${f.images.length})</h3>
+      <label class="btn cursor-pointer">+ Anexar imagem
+        <input type="file" accept="image/*" multiple class="hidden" onchange="addImages(this.files);this.value=''" />
+      </label>
+    </div>
+    ${f.images.length ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      ${f.images.map(img=>`
+        <div class="relative">
+          <img src="${img.data}" onclick="openImg('${img.id}')" class="w-full h-28 object-cover rounded-lg border border-slate-200 cursor-zoom-in" />
+          <button onclick="deleteImage('${img.id}')" class="absolute top-1 right-1 text-xs px-1.5 py-0.5 rounded bg-white border border-slate-200 text-red-600 shadow-sm" title="Remover">✕</button>
+          <div class="text-xs text-slate-500 truncate mt-1">${esc(img.name)}</div>
+        </div>`).join('')}
+    </div>` : `<p class="text-xs text-slate-500">Nenhuma imagem anexada.</p>`}
+  </section>
+
+  <section class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-semibold text-slate-900">Documentos e plantas (${docs.length})</h3>
+        <p class="text-xs text-slate-500">PDF, Excel, Word, DWG, CSV, TXT, ZIP (até 2 MB por arquivo neste protótipo)</p>
+      </div>
+      <label class="btn cursor-pointer">+ Anexar arquivo
+        <input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.dwg,.dxf,.zip,.png,.jpg,.jpeg" class="hidden" onchange="addDocs(this.files);this.value=''" />
+      </label>
+    </div>
+    ${docs.length ? `<div class="space-y-2">
+      ${docs.map(d=>`
+        <div class="flex items-center justify-between gap-3 border border-slate-200 bg-slate-50/50 rounded-lg p-3">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <span class="text-lg shrink-0">${fileIcon(d.name)}</span>
+            <div class="min-w-0">
+              <div class="text-sm font-medium truncate">${esc(d.name)}</div>
+              <div class="text-xs text-neutral-500">${fmtSize(d.size||0)}${d.at?' · '+fmt(d.at):''}</div>
+            </div>
+          </div>
+          <div class="row-actions">
+            <a href="${d.data}" download="${esc(d.name)}" class="font-medium hover:underline text-red-700">Baixar</a>
+            <button type="button" class="hover:underline" style="color:#dc2626" onclick="deleteDoc('${d.id}')">Apagar</button>
+          </div>
+        </div>`).join('')}
+    </div>` : `<p class="text-xs text-neutral-500">Nenhum documento ou planta anexado ainda (ex.: questionário respondido, layout da unidade).</p>`}
+  </section>`;
+}
+function addDocs(files){
+  [...files].forEach(file=>{
+    if(file.size > MAX_DOC_BYTES){
+      showToast(`"${file.name}" passa de 2 MB (${fmtSize(file.size)}). Neste protótipo local o limite é 2 MB por arquivo.`);
+      return;
+    }
+    const r = new FileReader();
+    r.onload = e => {
+      const f = ph(); f.files = f.files || [];
+      f.files.push({id:uid(), name:file.name, mime:file.type||'', size:file.size, data:e.target.result, at:now()});
+      save(); renderMain();
+    };
+    r.readAsDataURL(file);
+  });
+}
+function deleteDoc(id){ askConfirm('Apagar este arquivo?', () => { const f=ph(); f.files=f.files.filter(d=>d.id!==id); save(); renderMain(); }); }
+
+// ---------- Demonstração (teste para o cliente) ----------
+const DEMO_STATUS = {planejada:['Planejada','#dc2626'], andamento:['Em andamento','#d97706'], realizada:['Realizada','#16a34a']};
+const getDemo = p => (p.demo = p.demo || {status:'planejada', date:'', site:'', objective:'', steps:[], result:''});
+function demoHtml(p){
+  const d = getDemo(p);
+  const done = d.steps.filter(s=>s.done).length;
+  const [stLabel, stColor] = DEMO_STATUS[d.status];
+  const field = (l,v) => `<div class="min-w-0"><div class="text-xs text-neutral-500">${l}</div><div class="text-sm whitespace-pre-wrap">${esc(v)||'<span class="text-neutral-500">—</span>'}</div></div>`;
+  return `
+  <section class="card p-4 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold text-slate-900">Demonstração para o cliente</h3>
+      <div class="flex items-center gap-2">
+        <span class="text-xs px-2 py-0.5 rounded-full border" style="color:${stColor};border-color:${stColor}">${stLabel}</span>
+        ${editingDemo ? '' : `<button class="btn" onclick="editingDemo=true;renderMain()">Editar</button>`}
+      </div>
+    </div>
+    ${editingDemo ? `
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <label class="text-xs text-neutral-500 space-y-1">Status
+          <select id="dStatus" class="inp">${Object.entries(DEMO_STATUS).map(([k,[l]])=>`<option value="${k}" ${k===d.status?'selected':''}>${l}</option>`).join('')}</select></label>
+        <label class="text-xs text-neutral-500 space-y-1">Data
+          <input id="dDate" type="date" class="inp" value="${esc(d.date)}" /></label>
+        <label class="text-xs text-neutral-500 space-y-1">Local
+          <input id="dSite" class="inp" placeholder="Ex.: Doca 3 - CD Cajamar" value="${esc(d.site)}" /></label>
+      </div>
+      <label class="block text-xs text-neutral-500 space-y-1">Objetivo — o que vamos mostrar ao cliente
+        <textarea id="dObjective" class="inp" rows="3" placeholder="Ex.: Mostrar a leitura automática de 50 caixas passando pelo portal">${esc(d.objective)}</textarea></label>
+      <label class="block text-xs text-neutral-500 space-y-1">Resultado / conclusão
+        <textarea id="dResult" class="inp" rows="3" placeholder="Ex.: 50 de 50 caixas lidas (100%) em 8 segundos">${esc(d.result)}</textarea></label>
+      <div class="flex justify-end gap-2">
+        <button class="btn" onclick="editingDemo=false;renderMain()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveDemo()">Salvar</button>
+      </div>` : `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ${field('Data', d.date ? new Date(d.date+'T00:00').toLocaleDateString('pt-BR') : '')}
+        ${field('Local', d.site)}
+      </div>
+      ${field('Objetivo', d.objective)}`}
+  </section>
+
+  <section class="card p-4 space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="font-semibold text-slate-900">Roteiro do teste</h3>
+      <span class="text-xs text-slate-500">${done}/${d.steps.length} concluídos</span>
+    </div>
+    ${d.steps.length ? `<div class="h-1.5 rounded-full bg-slate-200 overflow-hidden"><div class="h-full" style="width:${d.steps.length?done/d.steps.length*100:0}%;background:#16a34a"></div></div>` : ''}
+    <div class="space-y-1">
+      ${d.steps.map((s,i)=>`
+        <div class="flex items-start gap-3 px-3 py-2 rounded-lg hover:bg-slate-50">
+          <input type="checkbox" class="mt-1 accent-red-600 shrink-0" ${s.done?'checked':''} onchange="toggleStep('${s.id}')" />
+          <span class="text-xs text-slate-500 mt-0.5 w-5 shrink-0">${i+1}.</span>
+          <span class="flex-1 min-w-0 break-words text-sm ${s.done?'line-through text-slate-400':'text-slate-800'}">${esc(s.text)}</span>
+          <div class="row-actions"><button type="button" class="hover:underline text-red-600" onclick="deleteStep('${s.id}')">Apagar</button></div>
+        </div>`).join('') || `<p class="text-xs text-slate-500">Nenhum passo ainda. Ex.: "Instalar portal na doca", "Passar palete com 50 caixas", "Mostrar leituras no sistema".</p>`}
+    </div>
+    <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-200">
+      <input id="stepInp" class="inp" placeholder="Novo passo do teste… (Enter adiciona)" onkeydown="if(event.key==='Enter')addStep()" />
+      <button class="btn btn-primary shrink-0" onclick="addStep()">Adicionar</button>
+    </div>
+  </section>
+
+  ${!editingDemo && d.result ? `<section class="card p-4 space-y-1" style="border-color:#16a34a">
+    <h3 class="font-semibold">✅ Resultado</h3><p class="text-sm whitespace-pre-wrap">${esc(d.result)}</p></section>` : ''}`;
+}
+function saveDemo(){
+  Object.assign(getDemo(ph()), {status:dStatus.value, date:dDate.value, site:dSite.value.trim(), objective:dObjective.value.trim(), result:dResult.value.trim()});
+  editingDemo=false; save(); renderMain();
+}
+function addStep(){ const t=stepInp.value.trim(); if(!t) return; getDemo(ph()).steps.push({id:uid(), text:t, done:false}); save(); renderMain(); stepInp.focus(); }
+function toggleStep(id){ const s=getDemo(ph()).steps.find(s=>s.id===id); s.done=!s.done; save(); renderMain(); }
+function deleteStep(id){ askConfirm('Apagar este passo do roteiro?', () => { const d=getDemo(ph()); d.steps=d.steps.filter(s=>s.id!==id); save(); renderMain(); }); }
+function render(){ renderTabs(); renderMain(); }
+
+// ---------- Ações ----------
+function openNew(){ document.getElementById('modal').classList.remove('hidden'); document.getElementById('nName').focus(); }
+function closeNew(){ document.getElementById('modal').classList.add('hidden'); document.getElementById('nName').value=''; document.getElementById('nDesc').value=''; document.getElementById('nDemand').value=''; newLogo=null; updateNewLogoPreview(); }
+
+// ---------- Logo ----------
+let newLogo = null;
+function readLogo(file, cb){
+  if(!file) return;
+  const r = new FileReader();
+  r.onload = e => compress(e.target.result, cb, 256, 'image/png');
+  r.readAsDataURL(file);
+}
+function pickNewLogo(file){ readLogo(file, data => { newLogo = data; updateNewLogoPreview(); }); }
+function updateNewLogoPreview(){
+  const el = document.getElementById('nLogoPreview');
+  [...el.childNodes].forEach(n => { if(n.tagName!=='INPUT') n.remove(); });
+  if(newLogo){ const img=document.createElement('img'); img.src=newLogo; el.prepend(img); el.style.background='#fff'; }
+  else { el.prepend(document.createTextNode('+ Logo')); el.style.background='#ffffff'; }
+}
+function setLogo(file){ readLogo(file, data => { cur().logo = data; save(); render(); }); }
+function removeLogo(){ askConfirm('Remover a logo deste projeto?', () => { delete cur().logo; save(); render(); }); }
+// confirmação dentro da página (confirm() do navegador pode ser bloqueado)
+function askConfirm(msg, onYes){
+  const box = document.getElementById('confirmBox');
+  document.getElementById('confirmMsg').textContent = msg;
+  box.classList.remove('hidden');
+  document.getElementById('confirmYes').onclick = () => { closeConfirm(); onYes(); };
+}
+function closeConfirm(){ document.getElementById('confirmBox').classList.add('hidden'); }
+function createProject(){
+  const nameEl = document.getElementById('nName');
+  const name = nameEl.value.trim(); if(!name){ nameEl.focus(); nameEl.style.borderColor='#dc2626'; return; }
+  nameEl.style.borderColor='';
+  const p = {id:uid(), name, description:val('nDesc'), logo:newLogo||undefined, demand:val('nDemand'), images:[], comments:[], createdAt:now()};
+  db.projects.push(normalize(p)); currentId=p.id; phase='poc'; subTab='questionario'; resetEditing(); save(); closeNew(); render();
+}
+function saveDesc(){ cur().description = val('projDescEdit'); editingDesc=false; save(); renderMain(); }
+function saveName(){ const v=document.getElementById('renameInp').value.trim(); if(!v) return; cur().name=v; renaming=false; save(); render(); }
+function deleteProject(){ askConfirm(`Excluir o projeto "${cur().name}" e tudo que está nele?`, () => {
+  db.projects = db.projects.filter(p=>p.id!==currentId); currentId = db.projects[0]?.id || null; save(); render(); }); }
+function saveDemand(){ ph().demand = document.getElementById('demandEdit').value; editingDemand=false; save(); renderMain(); }
+
+function addImages(files){
+  [...files].forEach(f=>{
+    const r = new FileReader();
+    r.onload = e => compress(e.target.result, data => { ph().images.push({id:uid(), name:f.name, data}); save(); renderMain(); });
+    r.readAsDataURL(f);
+  });
+}
+// reduz imagens grandes para caber no armazenamento local
+function compress(src, cb, max=1280, type='image/jpeg'){
+  const img = new Image();
+  img.onload = () => { const w=img.width||max, h=img.height||max, s=Math.min(1, max/Math.max(w,h));
+    const c=document.createElement('canvas'); c.width=w*s; c.height=h*s;
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height); cb(c.toDataURL(type,.85)); };
+  img.onerror = () => cb(src); img.src = src;
+}
+function deleteImage(id){ askConfirm('Remover esta imagem?', () => { const p=ph(); p.images=p.images.filter(i=>i.id!==id); save(); renderMain(); }); }
+function openImg(id){ lbImg.src = ph().images.find(i=>i.id===id).data; lightbox.classList.remove('hidden'); }
+
+function localAuthor(){ try{ return localStorage.getItem('posvenda_author')||''; }catch(e){ return ''; } }
+function addComment(){
+  const text = document.getElementById('cText').value.trim(); if(!text) return;
+  const author = document.getElementById('cAuthor').value.trim() || 'Anônimo';
+  try{ localStorage.setItem('posvenda_author', author); }catch(e){}
+  ph().comments.push({id:uid(), author, text, at:now()}); save(); renderMain();
+}
+function deleteComment(id){ askConfirm('Apagar este comentário?', () => { const p=ph(); p.comments=p.comments.filter(c=>c.id!==id); save(); renderMain(); }); }
+
+document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeNew(); closeConfirm(); closeImportQ(); lightbox.classList.add('hidden'); }});
+render();
+</script>
+</body>
+</html>

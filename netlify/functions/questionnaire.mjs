@@ -11,7 +11,7 @@ export default async (req) => {
 
       const rows = await db.sql`
         SELECT ph.id AS phase_id, ph.kind, p.name AS project_name,
-               q.status, q.answers, q.custom_qs
+               q.status, q.answers, q.custom_qs, q.shifts_breakdown
         FROM phases ph
         JOIN projects p ON p.id = ph.project_id
         LEFT JOIN questionnaire_responses q ON q.phase_id = ph.id
@@ -27,12 +27,13 @@ export default async (req) => {
         status: row.status || "pendente",
         answers: row.answers || {},
         custom: row.custom_qs || [],
+        shiftsBreakdown: row.shifts_breakdown || {},
       });
     }
 
     if (req.method === "POST") {
       const body = await req.json();
-      const { phaseId, answers = {}, custom = {} } = body;
+      const { phaseId, answers = {}, custom = {}, shiftsBreakdown = {} } = body;
       if (!phaseId) return Response.json({ error: "phaseId obrigatório" }, { status: 400 });
 
       const existing = await db.sql`
@@ -45,13 +46,14 @@ export default async (req) => {
       }));
 
       await db.sql`
-        INSERT INTO questionnaire_responses (phase_id, status, raw_payload, answers, custom_qs, answered_at)
-        VALUES (${phaseId}, 'respondido', ${JSON.stringify(body)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(updatedCustom)}::jsonb, NOW())
+        INSERT INTO questionnaire_responses (phase_id, status, raw_payload, answers, custom_qs, shifts_breakdown, answered_at)
+        VALUES (${phaseId}, 'respondido', ${JSON.stringify(body)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(updatedCustom)}::jsonb, ${JSON.stringify(shiftsBreakdown)}::jsonb, NOW())
         ON CONFLICT (phase_id) DO UPDATE SET
           status = 'respondido',
           raw_payload = EXCLUDED.raw_payload,
           answers = EXCLUDED.answers,
           custom_qs = EXCLUDED.custom_qs,
+          shifts_breakdown = EXCLUDED.shifts_breakdown,
           answered_at = NOW()
       `;
 

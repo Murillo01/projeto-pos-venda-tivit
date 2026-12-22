@@ -15,7 +15,7 @@ async function listProjects() {
     FROM phases
   `;
   const questionnaires = await db.sql`
-    SELECT phase_id, status, answers, custom_qs, sent_at, answered_at
+    SELECT phase_id, status, answers, custom_qs, shifts_breakdown, sent_at, answered_at
     FROM questionnaire_responses
   `;
   const components = await db.sql`
@@ -75,8 +75,9 @@ async function listProjects() {
             answeredAt: q.answered_at ? new Date(q.answered_at).toISOString() : "",
             answers: q.answers || {},
             custom: q.custom_qs || [],
+            shiftsBreakdown: q.shifts_breakdown || {},
           }
-        : { status: "pendente", sentAt: "", answeredAt: "", answers: {}, custom: [] },
+        : { status: "pendente", sentAt: "", answeredAt: "", answers: {}, custom: [], shiftsBreakdown: {} },
       components: (cMap.get(ph.id) || []).map((c) => ({
         id: c.id,
         category: c.category || "",
@@ -166,12 +167,13 @@ async function upsertProject(client, p) {
 
     const q = f.questionnaire || {};
     await client.query(
-      `INSERT INTO questionnaire_responses (phase_id, status, answers, custom_qs, sent_at, answered_at)
-       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6)
+      `INSERT INTO questionnaire_responses (phase_id, status, answers, custom_qs, shifts_breakdown, sent_at, answered_at)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6, $7)
        ON CONFLICT (phase_id) DO UPDATE SET
          status = EXCLUDED.status,
          answers = EXCLUDED.answers,
          custom_qs = EXCLUDED.custom_qs,
+         shifts_breakdown = EXCLUDED.shifts_breakdown,
          sent_at = COALESCE(EXCLUDED.sent_at, questionnaire_responses.sent_at),
          answered_at = COALESCE(EXCLUDED.answered_at, questionnaire_responses.answered_at)`,
       [
@@ -179,6 +181,7 @@ async function upsertProject(client, p) {
         q.status || "pendente",
         JSON.stringify(q.answers || {}),
         JSON.stringify(q.custom || []),
+        JSON.stringify(q.shiftsBreakdown || {}),
         q.sentAt || null,
         q.answeredAt || null,
       ]

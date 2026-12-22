@@ -185,10 +185,11 @@ const initials = n => (n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join(
 const val = id => document.getElementById(id).value.trim();
 
 const emptyReqs = () => ({volume:'', items:'', rules:'', retention:'', integration:'', infra:''});
+const SHIFTS = [['matutino','Matutino'],['diurno','Diurno'],['noturno','Noturno']];
 const DEFAULT_QUESTIONS = [
   {id:'areas', label:'Quais áreas serão monitoradas?', type:'textarea', placeholder:'Ex.: Antecâmara, Câmara de congelados, Expedição, Docas'},
-  {id:'employees', label:'Quantidade de funcionários', type:'text', placeholder:'Ex.: 89 colaboradores'},
-  {id:'shifts', label:'Período / turnos dos funcionários', type:'text', placeholder:'Ex.: 56 diurnos e 33 noturnos'},
+  {id:'employees', label:'Quantidade total de funcionários', type:'text', placeholder:'Ex.: 89 colaboradores (ou preenchido pelos turnos)'},
+  {id:'shifts', label:'Período / turnos dos funcionários', type:'shifts', placeholder:''},
   {id:'garment_tracking', label:'Haverá monitoramento de enxoval / roupas / EPIs?', type:'select', options:['','Sim','Não','A definir']},
   {id:'garment_details', label:'Quais peças/roupas e quantidade total? (para costura das etiquetas RFID)', type:'textarea', placeholder:'Ex.: 180 japonas, 180 calças térmicas, 90 calças de moletom'},
   {id:'has_floorplan', label:'Possui planta da empresa / galpão?', type:'select', options:['','Sim (anexada / enviar)','Não possui','Em levantamento']},
@@ -199,7 +200,64 @@ const Q_STATUS = {
   enviado:['Enviado ao cliente','#d97706'],
   respondido:['Respondido','#16a34a']
 };
-const emptyQuestionnaire = () => ({status:'pendente', sentAt:'', answeredAt:'', answers:{}, custom:[]});
+const emptyQuestionnaire = () => ({status:'pendente', sentAt:'', answeredAt:'', answers:{}, custom:[], shiftsBreakdown:{}});
+function shiftsTotal(sb){
+  return SHIFTS.reduce((sum,[k])=> sum + (sb?.[k]?.enabled ? Math.max(0, parseInt(sb[k].count)||0) : 0), 0);
+}
+function shiftsSummary(sb){
+  const parts = SHIFTS.filter(([k])=>sb?.[k]?.enabled).map(([k,l])=>`${l}: ${Math.max(0, parseInt(sb[k].count)||0)}`);
+  if(!parts.length) return '';
+  const tot = shiftsTotal(sb);
+  return parts.join(' · ') + (tot ? ` (Total: ${tot})` : '');
+}
+function shiftsEditorHtml(prefix, sb){
+  sb = sb || {};
+  const tot = shiftsTotal(sb);
+  return `
+  <div class="border border-slate-200 bg-slate-50/60 rounded-lg p-3 space-y-2">
+    ${SHIFTS.map(([k,label])=>{
+      const item = sb[k] || {enabled:false, count:0};
+      return `
+      <div class="flex items-center justify-between gap-3">
+        <label class="inline-flex items-center gap-2 text-sm text-slate-800 cursor-pointer select-none">
+          <input type="checkbox" id="${prefix}_chk_${k}" class="accent-red-600 w-4 h-4" ${item.enabled?'checked':''} onchange="onShiftToggle('${prefix}','${k}')" />
+          <span>${label}</span>
+        </label>
+        <div class="flex items-center gap-2">
+          <input type="number" min="0" id="${prefix}_cnt_${k}" class="inp w-24 text-right ${item.enabled?'':'opacity-50'}" placeholder="0" value="${item.enabled?(item.count||''):''}" ${item.enabled?'':'disabled'} oninput="updateShiftTotal('${prefix}')" />
+          <span class="text-xs text-slate-500 whitespace-nowrap">func.</span>
+        </div>
+      </div>`;
+    }).join('')}
+    <div class="pt-1.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+      <span>Total selecionado nos turnos:</span>
+      <strong id="${prefix}_tot">${tot} funcionários</strong>
+    </div>
+  </div>`;
+}
+function onShiftToggle(prefix, k){
+  const chk = document.getElementById(`${prefix}_chk_${k}`);
+  const cnt = document.getElementById(`${prefix}_cnt_${k}`);
+  if(!chk || !cnt) return;
+  cnt.disabled = !chk.checked;
+  cnt.classList.toggle('opacity-50', !chk.checked);
+  if(chk.checked) cnt.focus();
+  updateShiftTotal(prefix);
+}
+function updateShiftTotal(prefix){
+  const sb = readShifts(prefix);
+  const el = document.getElementById(`${prefix}_tot`);
+  if(el) el.textContent = `${shiftsTotal(sb)} funcionários`;
+}
+function readShifts(prefix){
+  const sb = {};
+  SHIFTS.forEach(([k])=>{
+    const enabled = !!document.getElementById(`${prefix}_chk_${k}`)?.checked;
+    const count = enabled ? Math.max(0, parseInt(document.getElementById(`${prefix}_cnt_${k}`)?.value)||0) : 0;
+    sb[k] = { enabled, count };
+  });
+  return sb;
+}
 const emptyPhase = () => ({demand:'', reqs:emptyReqs(), questionnaire:emptyQuestionnaire(), images:[], files:[], comments:[], components:[], readPoints:[], demo:null});
 
 const COMP_CATS = ['Hardware','Tag / EPI','Acessório','Software','Serviço'];
@@ -252,11 +310,16 @@ function makeFrigoserv(){
           answers:{
             areas:'Antecâmara, Câmara de congelados e Sala de degelo',
             employees:'89 colaboradores',
-            shifts:'56 diurnos e 33 noturnos',
+            shifts:'Diurno: 56 · Noturno: 33 (Total: 89)',
             garment_tracking:'Sim',
             garment_details:'Japonas, calças térmicas e calças de moletom (confirmar quantidade total de peças por colaborador para costura das tags)',
             has_floorplan:'Sim (anexada / enviar)',
             notes:'Cumprir pausas térmicas NR-36 (1h40 atividade / 20 min descanso) e reter histórico por 5 anos.'
+          },
+          shiftsBreakdown:{
+            matutino:{enabled:false,count:0},
+            diurno:{enabled:true,count:56},
+            noturno:{enabled:true,count:33}
           },
           custom:[]
         },
@@ -705,16 +768,17 @@ function questionnaireHtml(f){
     ${editingQ ? `
       <div class="space-y-3 pt-1">
         ${DEFAULT_QUESTIONS.map(item=>`
-          <label class="block text-xs text-neutral-600 space-y-1">
-            <span class="font-medium">${esc(item.label)}</span>
-            ${item.type==='select' ? `
+          <div class="block text-xs text-neutral-600 space-y-1">
+            <span class="font-medium block">${esc(item.label)}</span>
+            ${item.type==='shifts' ? shiftsEditorHtml('qsh', q.shiftsBreakdown) :
+            item.type==='select' ? `
               <select id="q_${item.id}" class="inp">
                 ${item.options.map(opt=>`<option value="${esc(opt)}" ${(q.answers[item.id]||'')===opt?'selected':''}>${esc(opt||'Selecione…')}</option>`).join('')}
               </select>` :
             item.type==='textarea' ? `
               <textarea id="q_${item.id}" class="inp" rows="2" placeholder="${esc(item.placeholder)}">${esc(q.answers[item.id]||'')}</textarea>` : `
               <input id="q_${item.id}" class="inp" placeholder="${esc(item.placeholder)}" value="${esc(q.answers[item.id]||'')}" />`}
-          </label>`).join('')}
+          </div>`).join('')}
         ${q.custom.map((c,i)=>`
           <div class="border border-slate-200 rounded-lg p-2.5 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
@@ -729,11 +793,18 @@ function questionnaireHtml(f){
         </div>
       </div>` : `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        ${DEFAULT_QUESTIONS.map(item=>`
-          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 ${item.type==='textarea'?'sm:col-span-2':''}">
+        ${DEFAULT_QUESTIONS.map(item=>{
+          const sb = q.shiftsBreakdown || {};
+          const activeShifts = SHIFTS.filter(([k])=>sb[k]?.enabled);
+          const bodyHtml = item.type==='shifts' && activeShifts.length
+            ? `<div class="flex flex-wrap gap-1.5 mt-1.5">${activeShifts.map(([k,l])=>`<span class="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-800 font-medium">${l}: <b>${sb[k].count||0}</b></span>`).join('')}</div>`
+            : `<div class="text-sm text-slate-800 whitespace-pre-wrap mt-1">${esc(q.answers[item.id])||'<span class="text-slate-400">Aguardando resposta…</span>'}</div>`;
+          return `
+          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 ${item.type==='textarea'||item.type==='shifts'?'sm:col-span-2':''}">
             <div class="text-xs font-medium text-slate-500">${esc(item.label)}</div>
-            <div class="text-sm text-slate-800 whitespace-pre-wrap mt-1">${esc(q.answers[item.id])||'<span class="text-slate-400">Aguardando resposta…</span>'}</div>
-          </div>`).join('')}
+            ${bodyHtml}
+          </div>`;
+        }).join('')}
         ${q.custom.map(c=>`
           <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 sm:col-span-2">
             <div class="flex items-center justify-between gap-2">
@@ -760,7 +831,16 @@ function setQStatus(s){
 }
 function saveQuestionnaire(){
   const q = ph().questionnaire;
-  DEFAULT_QUESTIONS.forEach(item=>{ q.answers[item.id] = val('q_'+item.id); });
+  DEFAULT_QUESTIONS.forEach(item=>{
+    if(item.type==='shifts'){
+      q.shiftsBreakdown = readShifts('qsh');
+      q.answers.shifts = shiftsSummary(q.shiftsBreakdown);
+    } else {
+      q.answers[item.id] = val('q_'+item.id);
+    }
+  });
+  const tot = shiftsTotal(q.shiftsBreakdown);
+  if(!q.answers.employees && tot > 0) q.answers.employees = `${tot} colaboradores`;
   (q.custom||[]).forEach(c=>{ c.answer = val('qc_'+c.id); });
   const hasAny = DEFAULT_QUESTIONS.some(item=>(q.answers[item.id]||'').trim()) || (q.custom||[]).some(c=>(c.answer||'').trim());
   if(hasAny){ q.status = 'respondido'; q.answeredAt = now(); }
@@ -814,19 +894,20 @@ function exportClientForm(){
   const p = cur(), q = ph().questionnaire;
   const slug = (p.name||'projeto').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'projeto';
   const allQs = [
-    ...DEFAULT_QUESTIONS.map(x=>({id:x.id, label:x.label, type:x.type, options:x.options||[], placeholder:x.placeholder||'', value:q.answers[x.id]||''})),
+    ...DEFAULT_QUESTIONS.map(x=>({id:x.id, label:x.label, type:x.type, options:x.options||[], placeholder:x.placeholder||'', value:q.answers[x.id]||'', shiftsBreakdown:q.shiftsBreakdown||{}})),
     ...(q.custom||[]).map(c=>({id:'custom_'+c.id, customId:c.id, label:c.label, type:'textarea', options:[], placeholder:'Sua resposta…', value:c.answer||''}))
   ];
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Questionário RFID — ${esc(p.name)}</title>
-<style>*{box-sizing:border-box}body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:12px}.box{max-width:680px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;box-shadow:0 4px 12px rgba(15,23,42,.06)}.head{background:#0f172a;color:#fff;padding:18px 20px}.head h1{margin:0 0 4px;font-size:18px;color:#fff}.head p{margin:0;font-size:13px;color:#cbd5e1}.body{padding:16px 20px}label{display:block;margin-bottom:14px;font-size:13px;font-weight:600;color:#334155}input,textarea,select{width:100%;margin-top:6px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;font-family:inherit;background:#f8fafc;color:#0f172a}input:focus,textarea:focus,select:focus{outline:none;background:#fff;border-color:#dc2626}.actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}button{width:100%;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid #dc2626;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;font-size:14px}button.sec{background:#fff;color:#1e293b;border-color:#cbd5e1}#msg{margin-top:12px;font-size:13px;color:#16a34a;font-weight:600}@media(min-width:600px){body{padding:24px}.head{padding:20px 24px}.body{padding:24px}.head h1{font-size:20px}input,textarea,select{font-size:14px}.actions{flex-direction:row}button{width:auto}}</style>
+<style>*{box-sizing:border-box}body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:12px}.box{max-width:680px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;box-shadow:0 4px 12px rgba(15,23,42,.06)}.head{background:#0f172a;color:#fff;padding:18px 20px}.head h1{margin:0 0 4px;font-size:18px;color:#fff}.head p{margin:0;font-size:13px;color:#cbd5e1}.body{padding:16px 20px}label.q{display:block;margin-bottom:14px;font-size:13px;font-weight:600;color:#334155}input,textarea,select{width:100%;margin-top:6px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;font-family:inherit;background:#f8fafc;color:#0f172a}input:focus,textarea:focus,select:focus{outline:none;background:#fff;border-color:#dc2626}.shifts{border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-top:6px;background:#f8fafc}.srow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0}.srow label{display:flex;align-items:center;gap:8px;font-weight:500;font-size:14px;margin:0;cursor:pointer}.srow input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#dc2626}.srow input[type=number]{width:92px;margin:0;text-align:right;padding:6px 8px}.actions{display:flex;flex-direction:column;gap:10px;margin-top:12px}button{width:100%;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid #dc2626;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;font-size:14px}button.sec{background:#fff;color:#1e293b;border-color:#cbd5e1}#msg{margin-top:12px;font-size:13px;color:#16a34a;font-weight:600}@media(min-width:600px){body{padding:24px}.head{padding:20px 24px}.body{padding:24px}.head h1{font-size:20px}input,textarea,select{font-size:14px}.actions{flex-direction:row}button{width:auto}}</style>
 </head><body><div class="box"><div class="head"><h1>Questionário de Especificação RFID</h1><p>Projeto: <b>${esc(p.name)}</b></p></div><div class="body"><form id="f"></form>
 <div class="actions"><button type="button" onclick="baixar()">Salvar e baixar respostas (.json)</button><button type="button" class="sec" onclick="copiar()">Copiar código de resposta</button></div><div id="msg"></div></div></div>
 <script>
 const QS=${JSON.stringify(allQs).replace(/</g,'\\u003c')};
+const SH=[['matutino','Matutino'],['diurno','Diurno'],['noturno','Noturno']];
 const f=document.getElementById('f');
-QS.forEach(q=>{const l=document.createElement('label');l.textContent=q.label;let el;if(q.type==='select'){el=document.createElement('select');q.options.forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o||'Selecione…';if(o===q.value)op.selected=true;el.appendChild(op);});}else{el=document.createElement(q.type==='textarea'?'textarea':'input');if(q.type==='textarea')el.rows=3;el.placeholder=q.placeholder||'';el.value=q.value||'';}el.id='inp_'+q.id;l.appendChild(el);f.appendChild(l);});
-function payload(){const answers={},custom={};QS.forEach(q=>{const v=document.getElementById('inp_'+q.id).value.trim();if(q.customId)custom[q.customId]=v;else answers[q.id]=v;});return{project:${JSON.stringify(p.name)},answeredAt:new Date().toISOString(),answers,custom};}
+QS.forEach(q=>{const l=document.createElement('label');l.className='q';l.textContent=q.label;if(q.type==='shifts'){const box=document.createElement('div');box.className='shifts';SH.forEach(([k,lb])=>{const cur=(q.shiftsBreakdown&&q.shiftsBreakdown[k])||{};const row=document.createElement('div');row.className='srow';const cl=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.id='sh_c_'+k;cb.checked=!!cur.enabled;const num=document.createElement('input');num.type='number';num.min='0';num.id='sh_n_'+k;num.placeholder='0';num.disabled=!cb.checked;if(cb.checked)num.value=cur.count||'';cb.onchange=()=>{num.disabled=!cb.checked;};cl.appendChild(cb);cl.appendChild(document.createTextNode(lb));row.appendChild(cl);row.appendChild(num);box.appendChild(row);});l.appendChild(box);f.appendChild(l);return;}let el;if(q.type==='select'){el=document.createElement('select');q.options.forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o||'Selecione…';if(o===q.value)op.selected=true;el.appendChild(op);});}else{el=document.createElement(q.type==='textarea'?'textarea':'input');if(q.type==='textarea')el.rows=3;el.placeholder=q.placeholder||'';el.value=q.value||'';}el.id='inp_'+q.id;l.appendChild(el);f.appendChild(l);});
+function payload(){const answers={},custom={},shiftsBreakdown={};QS.forEach(q=>{if(q.type==='shifts'){const parts=[];let tot=0;SH.forEach(([k,lb])=>{const en=document.getElementById('sh_c_'+k).checked;const cnt=en?Math.max(0,parseInt(document.getElementById('sh_n_'+k).value)||0):0;shiftsBreakdown[k]={enabled:en,count:cnt};if(en){parts.push(lb+': '+cnt);tot+=cnt;}});answers.shifts=parts.length?parts.join(' · ')+(tot?' (Total: '+tot+')':''):'';return;}const v=document.getElementById('inp_'+q.id).value.trim();if(q.customId)custom[q.customId]=v;else answers[q.id]=v;});return{project:${JSON.stringify(p.name)},answeredAt:new Date().toISOString(),answers,custom,shiftsBreakdown};}
 function baixar(){const b=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='resposta-${slug}.json';a.click();document.getElementById('msg').textContent='Arquivo baixado! Envie este arquivo .json de volta para a equipe.';}
 function copiar(){navigator.clipboard?.writeText(JSON.stringify(payload())).then(()=>{document.getElementById('msg').textContent='Código copiado! Cole na conversa para enviar de volta.';});}
 <\/script></body></html>`;
@@ -846,6 +927,10 @@ function applyImportedQ(raw){
     const q = ph().questionnaire;
     if(data.answers && typeof data.answers==='object'){
       Object.entries(data.answers).forEach(([k,v])=>{ if(typeof v==='string') q.answers[k]=v; });
+    }
+    if(data.shiftsBreakdown && typeof data.shiftsBreakdown==='object'){
+      q.shiftsBreakdown = data.shiftsBreakdown;
+      if(!q.answers.shifts) q.answers.shifts = shiftsSummary(q.shiftsBreakdown);
     }
     if(data.custom && typeof data.custom==='object'){
       (q.custom||[]).forEach(c=>{ if(typeof data.custom[c.id]==='string') c.answer=data.custom[c.id]; });
@@ -1157,12 +1242,13 @@ async function renderClientResponder(phaseId){
     document.getElementById('crBody').innerHTML = `
       <form id="crForm" class="space-y-4">
         ${DEFAULT_QUESTIONS.map(item=>`
-          <label class="block text-xs font-semibold text-slate-700 space-y-1.5">
-            <span>${esc(item.label)}</span>
-            ${item.type==='select' ? `<select id="cr_${item.id}" class="inp">${item.options.map(o=>`<option value="${esc(o)}" ${(data.answers?.[item.id]||'')===o?'selected':''}>${esc(o||'Selecione…')}</option>`).join('')}</select>` :
+          <div class="block text-xs font-semibold text-slate-700 space-y-1.5">
+            <span class="block">${esc(item.label)}</span>
+            ${item.type==='shifts' ? shiftsEditorHtml('crsh', data.shiftsBreakdown) :
+            item.type==='select' ? `<select id="cr_${item.id}" class="inp">${item.options.map(o=>`<option value="${esc(o)}" ${(data.answers?.[item.id]||'')===o?'selected':''}>${esc(o||'Selecione…')}</option>`).join('')}</select>` :
             item.type==='textarea' ? `<textarea id="cr_${item.id}" class="inp" rows="3" placeholder="${esc(item.placeholder)}">${esc(data.answers?.[item.id]||'')}</textarea>` :
             `<input id="cr_${item.id}" class="inp" placeholder="${esc(item.placeholder)}" value="${esc(data.answers?.[item.id]||'')}" />`}
-          </label>`).join('')}
+          </div>`).join('')}
         ${custom.map(c=>`
           <label class="block text-xs font-semibold text-slate-700 space-y-1.5">
             <span>${esc(c.label)}</span>
@@ -1175,15 +1261,20 @@ async function renderClientResponder(phaseId){
       </form>`;
     document.getElementById('crForm').onsubmit = async (e) => {
       e.preventDefault();
-      const answers = {}, customOut = {};
-      DEFAULT_QUESTIONS.forEach(item => answers[item.id] = val('cr_' + item.id));
+      const answers = {}, customOut = {}, shiftsBreakdown = readShifts('crsh');
+      DEFAULT_QUESTIONS.forEach(item => {
+        if(item.type==='shifts') answers.shifts = shiftsSummary(shiftsBreakdown);
+        else answers[item.id] = val('cr_' + item.id);
+      });
+      const tot = shiftsTotal(shiftsBreakdown);
+      if(!answers.employees && tot > 0) answers.employees = `${tot} colaboradores`;
       custom.forEach(c => customOut[c.id] = val('crc_' + c.id));
       const msgEl = document.getElementById('crMsg');
       msgEl.style.color = '#64748b'; msgEl.textContent = 'Enviando…';
       const r = await fetch('/api/questionnaire', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ phaseId, answers, custom: customOut })
+        body:JSON.stringify({ phaseId, answers, custom: customOut, shiftsBreakdown })
       });
       if(r.ok){
         msgEl.style.color = '#16a34a';

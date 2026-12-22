@@ -1,0 +1,26 @@
+{
+  "name": "sistema-pos-venda-rfid",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "netlify dev"
+  },
+  "dependencies": {
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1"
+  },
+  "description": "",
+  "main": "index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Murillo01/projeto-pos-venda-tivit.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Murillo01/projeto-pos-venda-tivit/issues"
+  },
+  "homepage": "https://github.com/Murillo01/projeto-pos-venda-tivit#readme"
+}

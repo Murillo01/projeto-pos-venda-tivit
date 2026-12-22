@@ -40,7 +40,7 @@
     <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
       <div>
         <div class="text-xs font-bold tracking-wider uppercase text-white">Pós-Venda RFID</div>
-        <div class="text-[11px] text-slate-400">Projetos &amp; Especificações</div>
+        <div id="syncBadge" class="text-[11px] text-slate-400">Conectando ao banco…</div>
       </div>
       <button class="btn btn-primary text-xs px-2.5 py-1.5" onclick="openNew()" title="Novo projeto">+ Novo</button>
     </div>
@@ -119,9 +119,62 @@ function showToast(msg){
   toastTimer = setTimeout(()=>el.classList.add('hidden'), 4500);
 }
 function load(){ try{ return JSON.parse(localStorage.getItem(KEY)) || seed(); }catch(e){ return mem || seed(); } }
-function save(){
+let syncTimer = null, apiOnline = false;
+function setSyncBadge(text, color='#94a3b8'){
+  const el = document.getElementById('syncBadge');
+  if(el){ el.textContent = text; el.style.color = color; }
+}
+function saveLocal(){
   try{ localStorage.setItem(KEY, JSON.stringify(db)); }
   catch(e){ mem = db; showToast('Espaço do navegador cheio: as últimas alterações valem apenas nesta sessão.'); }
+}
+async function pushProject(proj){
+  if(!proj) return;
+  try{
+    setSyncBadge('Salvando no banco…', '#fbbf24');
+    const res = await fetch('/api/projects', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ project: proj })
+    });
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    apiOnline = true;
+    setSyncBadge('Banco sincronizado', '#4ade80');
+  }catch(e){
+    setSyncBadge('Modo local (sem API)', '#94a3b8');
+  }
+}
+function save(skipRemote=false){
+  saveLocal();
+  if(skipRemote) return;
+  const p = cur();
+  if(!p) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(()=>pushProject(p), 250);
+}
+async function syncFromServer(){
+  try{
+    const res = await fetch('/api/projects');
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    apiOnline = true;
+    if(Array.isArray(data.projects) && data.projects.length){
+      const keepId = currentId;
+      db.projects = data.projects.map(normalize);
+      if(!db.projects.some(p=>p.id===keepId)) currentId = db.projects[0]?.id || null;
+      saveLocal();
+      render();
+    } else if(db.projects.length){
+      await fetch('/api/projects', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ projects: db.projects })
+      });
+    }
+    setSyncBadge('Banco sincronizado', '#4ade80');
+  }catch(e){
+    setSyncBadge('Modo local (sem API)', '#94a3b8');
+  }
 }
 const uid = () => Math.random().toString(36).slice(2,10);
 const now = () => new Date().toISOString();
@@ -632,10 +685,11 @@ function questionnaireHtml(f){
         <span class="text-xs px-2.5 py-0.5 rounded-full border font-medium bg-white" style="color:${stColor};border-color:${stColor}">${stLabel}</span>
       </div>
       <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+        <button type="button" class="btn" onclick="copyQuestionnaireLink()" title="Copiar link direto para o cliente responder online">Copiar link</button>
         <button type="button" class="btn" onclick="copyQuestionnaireText()" title="Copiar perguntas para enviar por WhatsApp ou e-mail">Copiar texto</button>
         <button type="button" class="btn" onclick="exportClientForm()" title="Baixar formulário HTML para o cliente preencher">Formulário p/ cliente</button>
         <button type="button" class="btn" onclick="openImportQ()" title="Importar resposta preenchida pelo cliente">Importar resposta</button>
-        ${editingQ ? '' : `<button type="button" class="btn btn-primary" onclick="editingQ=true;renderMain()">Editar respostas</button>`}
+        ${editingQ ? '' : `<button type="button" class="btn btn-primary col-span-2 sm:col-span-1" onclick="editingQ=true;renderMain()">Editar respostas</button>`}
       </div>
     </div>
 
@@ -724,6 +778,20 @@ function deleteCustomQ(id){
     q.custom = (q.custom||[]).filter(c=>c.id!==id);
     save(); renderMain();
   });
+}
+async function copyQuestionnaireLink(){
+  const p = cur(), q = ph().questionnaire;
+  const phaseId = ph()._dbId || `${p.id}_${phase}`;
+  if(q.status==='pendente'){ q.status='enviado'; q.sentAt=now(); }
+  saveLocal();
+  await pushProject(p);
+  const link = `${location.origin}${location.pathname}?responder=${encodeURIComponent(phaseId)}`;
+  if(navigator.clipboard?.writeText){
+    navigator.clipboard.writeText(link).then(()=>showToast('Link do questionário copiado! Envie ao cliente para resposta direta no sistema.')).catch(()=>showToast(link));
+  } else {
+    showToast(link);
+  }
+  renderMain();
 }
 function copyQuestionnaireText(){
   const p = cur(), q = ph().questionnaire;
@@ -1044,8 +1112,11 @@ function createProject(){
 }
 function saveDesc(){ cur().description = val('projDescEdit'); editingDesc=false; save(); renderMain(); }
 function saveName(){ const v=document.getElementById('renameInp').value.trim(); if(!v) return; cur().name=v; renaming=false; save(); render(); }
-function deleteProject(){ askConfirm(`Excluir o projeto "${cur().name}" e tudo que está nele?`, () => {
-  db.projects = db.projects.filter(p=>p.id!==currentId); currentId = db.projects[0]?.id || null; save(); render(); }); }
+function deleteProject(){ askConfirm(`Excluir o projeto "${cur().name}" e tudo que está nele?`, async () => {
+  const deletedId = currentId;
+  db.projects = db.projects.filter(p=>p.id!==currentId); currentId = db.projects[0]?.id || null; save(true); render();
+  try{ await fetch(`/api/projects?id=${encodeURIComponent(deletedId)}`, { method:'DELETE' }); }catch(e){}
+}); }
 function saveDemand(){ ph().demand = document.getElementById('demandEdit').value; editingDemand=false; save(); renderMain(); }
 
 function addImages(files){
@@ -1075,8 +1146,67 @@ function addComment(){
 }
 function deleteComment(id){ askConfirm('Apagar este comentário?', () => { const p=ph(); p.comments=p.comments.filter(c=>c.id!==id); save(); renderMain(); }); }
 
+async function renderClientResponder(phaseId){
+  document.body.innerHTML = `<div class="min-h-screen bg-slate-100 p-3 sm:p-6"><div class="max-w-2xl mx-auto card overflow-hidden"><div class="bg-slate-900 text-white p-5"><h1 class="text-lg font-bold">Questionário de Especificação RFID</h1><p id="crSub" class="text-xs text-slate-300 mt-1">Carregando…</p></div><div id="crBody" class="p-4 sm:p-6 text-sm text-slate-600">Carregando perguntas…</div></div></div>`;
+  try{
+    const res = await fetch(`/api/questionnaire?phaseId=${encodeURIComponent(phaseId)}`);
+    if(!res.ok) throw new Error('Questionário não encontrado');
+    const data = await res.json();
+    document.getElementById('crSub').innerHTML = `Projeto: <b>${esc(data.projectName)}</b> (${data.kind==='final'?'Projeto Final':'POC'})`;
+    const custom = data.custom || [];
+    document.getElementById('crBody').innerHTML = `
+      <form id="crForm" class="space-y-4">
+        ${DEFAULT_QUESTIONS.map(item=>`
+          <label class="block text-xs font-semibold text-slate-700 space-y-1.5">
+            <span>${esc(item.label)}</span>
+            ${item.type==='select' ? `<select id="cr_${item.id}" class="inp">${item.options.map(o=>`<option value="${esc(o)}" ${(data.answers?.[item.id]||'')===o?'selected':''}>${esc(o||'Selecione…')}</option>`).join('')}</select>` :
+            item.type==='textarea' ? `<textarea id="cr_${item.id}" class="inp" rows="3" placeholder="${esc(item.placeholder)}">${esc(data.answers?.[item.id]||'')}</textarea>` :
+            `<input id="cr_${item.id}" class="inp" placeholder="${esc(item.placeholder)}" value="${esc(data.answers?.[item.id]||'')}" />`}
+          </label>`).join('')}
+        ${custom.map(c=>`
+          <label class="block text-xs font-semibold text-slate-700 space-y-1.5">
+            <span>${esc(c.label)}</span>
+            <textarea id="crc_${c.id}" class="inp" rows="2" placeholder="Sua resposta…">${esc(c.answer||'')}</textarea>
+          </label>`).join('')}
+        <div class="pt-2 flex flex-col sm:flex-row gap-2 items-center">
+          <button type="submit" class="btn btn-primary w-full sm:w-auto px-6">Enviar respostas</button>
+          <span id="crMsg" class="text-xs font-medium"></span>
+        </div>
+      </form>`;
+    document.getElementById('crForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const answers = {}, customOut = {};
+      DEFAULT_QUESTIONS.forEach(item => answers[item.id] = val('cr_' + item.id));
+      custom.forEach(c => customOut[c.id] = val('crc_' + c.id));
+      const msgEl = document.getElementById('crMsg');
+      msgEl.style.color = '#64748b'; msgEl.textContent = 'Enviando…';
+      const r = await fetch('/api/questionnaire', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ phaseId, answers, custom: customOut })
+      });
+      if(r.ok){
+        msgEl.style.color = '#16a34a';
+        msgEl.textContent = 'Respostas enviadas com sucesso! A equipe já recebeu no sistema.';
+      } else {
+        msgEl.style.color = '#dc2626';
+        msgEl.textContent = 'Erro ao enviar. Tente novamente.';
+      }
+    };
+  }catch(e){
+    document.getElementById('crSub').textContent = 'Link inválido ou expirado';
+    document.getElementById('crBody').textContent = 'Não foi possível carregar este questionário.';
+  }
+}
+
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeNew(); closeConfirm(); closeImportQ(); lightbox.classList.add('hidden'); }});
-render();
+const _responderId = new URLSearchParams(location.search).get('responder');
+if(_responderId){
+  renderClientResponder(_responderId);
+} else {
+  render();
+  syncFromServer();
+}
 </script>
 </body>
 </html>

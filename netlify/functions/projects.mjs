@@ -1,14 +1,31 @@
+import crypto from "node:crypto";
 import { getDatabase } from "@netlify/database";
 
 const db = getDatabase();
 
+async function nextProjectCode(client) {
+  const res = await client.query(`SELECT code FROM projects WHERE code ~ '^[0-9]+$'`);
+  const max = res.rows.reduce((m, r) => Math.max(m, parseInt(r.code, 10) || 0), 0);
+  return String(max + 1).padStart(2, "0");
+}
+
 async function listProjects() {
   const projects = await db.sql`
-    SELECT id, name, description, logo, created_at
+    SELECT id, code, name, description, logo, created_at
     FROM projects
     ORDER BY created_at ASC
   `;
   if (!projects.length) return [];
+
+  // Backfill de códigos sequenciais 01, 02, 03... para projetos antigos sem código
+  let maxCode = projects.reduce((m, p) => Math.max(m, /^\d+$/.test(p.code || "") ? parseInt(p.code, 10) : 0), 0);
+  for (const p of projects) {
+    if (!p.code) {
+      maxCode += 1;
+      p.code = String(maxCode).padStart(2, "0");
+      await db.sql`UPDATE projects SET code = ${p.code} WHERE id = ${p.id}`;
+    }
+  }
 
   const phases = await db.sql`
     SELECT id, project_id, kind, demand, reqs
@@ -17,6 +34,11 @@ async function listProjects() {
   const questionnaires = await db.sql`
     SELECT phase_id, status, answers, custom_qs, shifts_breakdown, sent_at, answered_at
     FROM questionnaire_responses
+  `;
+  const versions = await db.sql`
+    SELECT id, phase_id, version, source, token, answers, custom_qs, shifts_breakdown, created_at
+    FROM questionnaire_versions
+    ORDER BY version DESC
   `;
   const components = await db.sql`
     SELECT id, phase_id, category, name, qty, area, supplier, description
@@ -53,6 +75,7 @@ async function listProjects() {
   };
 
   const qMap = new Map(questionnaires.map((q) => [q.phase_id, q]));
+  const vMap = byPhase(versions);
   const dMap = new Map(demos.map((d) => [d.phase_id, d]));
   const cMap = byPhase(components);
   const rpMap = byPhase(readPoints);
@@ -76,8 +99,18 @@ async function listProjects() {
             answers: q.answers || {},
             custom: q.custom_qs || [],
             shiftsBreakdown: q.shifts_breakdown || {},
+            versions: (vMap.get(ph.id) || []).map((v) => ({
+              id: v.id,
+              version: v.version,
+              source: v.source,
+              token: v.token || "",
+              answers: v.answers || {},
+              custom: v.custom_qs || [],
+              shiftsBreakdown: v.shifts_breakdown || {},
+              at: v.created_at ? new Date(v.created_at).toISOString() : "",
+            })),
           }
-        : { status: "pendente", sentAt: "", answeredAt: "", answers: {}, custom: [], shiftsBreakdown: {} },
+        : { status: "pendente", sentAt: "", answeredAt: "", answers: {}, custom: [], shiftsBreakdown: {}, versions: [] },
       components: (cMap.get(ph.id) || []).map((c) => ({
         id: c.id,
         category: c.category || "",
@@ -132,6 +165,7 @@ async function listProjects() {
 
   return projects.map((p) => ({
     id: p.id,
+    code: p.code || "",
     name: p.name,
     description: p.description || "",
     logo: p.logo || undefined,
@@ -141,15 +175,21 @@ async function listProjects() {
 }
 
 async function upsertProject(client, p) {
+  let code = (p.code || "").trim();
+  if (!code) {
+    const existing = await client.query(`SELECT code FROM projects WHERE id = $1`, [p.id]);
+    code = existing.rows[0]?.code || (await nextProjectCode(client));
+  }
   await client.query(
-    `INSERT INTO projects (id, name, description, logo, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, NOW())
+    `INSERT INTO projects (id, code, name, description, logo, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, NOW())
      ON CONFLICT (id) DO UPDATE SET
+       code = COALESCE(projects.code, EXCLUDED.code),
        name = EXCLUDED.name,
        description = EXCLUDED.description,
        logo = EXCLUDED.logo,
        updated_at = NOW()`,
-    [p.id, p.name || "Projeto", p.description || "", p.logo || null, p.createdAt || new Date().toISOString()]
+    [p.id, code, p.name || "Projeto", p.description || "", p.logo || null, p.createdAt || new Date().toISOString()]
   );
 
   for (const kind of ["poc", "final"]) {
@@ -186,6 +226,26 @@ async function upsertProject(client, p) {
         q.answeredAt || null,
       ]
     );
+
+    if (q._recordSource) {
+      const verRes = await client.query(
+        `SELECT COALESCE(MAX(version), 0) + 1 AS next_ver FROM questionnaire_versions WHERE phase_id = $1`,
+        [phaseId]
+      );
+      await client.query(
+        `INSERT INTO questionnaire_versions (id, phase_id, version, source, answers, custom_qs, shifts_breakdown)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb)`,
+        [
+          crypto.randomUUID().slice(0, 12),
+          phaseId,
+          verRes.rows[0].next_ver,
+          q._recordSource,
+          JSON.stringify(q.answers || {}),
+          JSON.stringify(q.custom || []),
+          JSON.stringify(q.shiftsBreakdown || {}),
+        ]
+      );
+    }
 
     await client.query(`DELETE FROM phase_components WHERE phase_id = $1`, [phaseId]);
     for (let i = 0; i < (f.components || []).length; i++) {

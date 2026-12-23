@@ -138,6 +138,7 @@ async function pushProject(proj){
       body:JSON.stringify({ project: proj })
     });
     if(!res.ok) throw new Error('HTTP ' + res.status);
+    Object.values(proj.phases||{}).forEach(f=>{ if(f?.questionnaire) delete f.questionnaire._recordSource; });
     apiOnline = true;
     setSyncBadge('Banco sincronizado', '#4ade80');
   }catch(e){
@@ -200,7 +201,27 @@ const Q_STATUS = {
   enviado:['Enviado ao cliente','#d97706'],
   respondido:['Respondido','#16a34a']
 };
-const emptyQuestionnaire = () => ({status:'pendente', sentAt:'', answeredAt:'', answers:{}, custom:[], shiftsBreakdown:{}});
+const emptyQuestionnaire = () => ({status:'pendente', sentAt:'', answeredAt:'', answers:{}, custom:[], shiftsBreakdown:{}, versions:[]});
+const VER_SOURCES = {
+  link_cliente:['Link do cliente','#16a34a'],
+  edicao_manual:['Edição manual','#2563eb'],
+  importacao_json:['Importação JSON','#7c3aed'],
+  restauracao:['Restaurada','#d97706']
+};
+function recordVersionLocally(q, source){
+  q.versions = q.versions || [];
+  const nextVer = q.versions.reduce((m,v)=>Math.max(m, v.version||0), 0) + 1;
+  q.versions.unshift({
+    id: uid(),
+    version: nextVer,
+    source,
+    answers: JSON.parse(JSON.stringify(q.answers||{})),
+    custom: JSON.parse(JSON.stringify(q.custom||[])),
+    shiftsBreakdown: JSON.parse(JSON.stringify(q.shiftsBreakdown||{})),
+    at: now()
+  });
+  q._recordSource = source;
+}
 function shiftsTotal(sb){
   return SHIFTS.reduce((sum,[k])=> sum + (sb?.[k]?.enabled ? Math.max(0, parseInt(sb[k].count)||0) : 0), 0);
 }
@@ -413,6 +434,14 @@ if(!db.meta.frigoserv1Test){
   migrated = true;
 }
 db.projects.forEach(normalize);
+let maxCode = db.projects.reduce((m,p)=>Math.max(m, /^\d+$/.test(p.code||'') ? parseInt(p.code,10) : 0), 0);
+db.projects.forEach(p=>{
+  if(!p.code){
+    maxCode += 1;
+    p.code = String(maxCode).padStart(2,'0');
+    migrated = true;
+  }
+});
 if(!db.meta.descBackfilled){
   const defaults = {
     frigoserv:'Armazenagem frigorificada — estudo de gestão de pessoas e EPIs com RFID para controle de acesso às câmaras, pausas térmicas (NR-36) e rastreabilidade.',
@@ -427,15 +456,19 @@ if(!db.meta.descBackfilled){
 }
 if(migrated) save();
 
+function nextLocalCode(){
+  const m = db.projects.reduce((mx,p)=>Math.max(mx, /^\d+$/.test(p.code||'') ? parseInt(p.code,10) : 0), 0);
+  return String(m + 1).padStart(2,'0');
+}
 let currentId = db.projects[0]?.id || null;
-let editingDesc = false, editingDemand = false, editingReqs = false, editingQ = false;
+let editingDesc = false, editingDemand = false, editingReqs = false, editingQ = false, previewVerId = null;
 let renaming = false;
 let subTab = 'questionario', addingComp = false, editingCompId = null, compCatFilter = '';
 let addingRp = false, editingRpId = null, editingDemo = false, phase = 'poc';
 const cur = () => db.projects.find(p=>p.id===currentId);
 const ph = () => cur().phases[phase];
 function resetEditing(){
-  editingDesc=false; editingDemand=false; editingReqs=false; editingQ=false; renaming=false;
+  editingDesc=false; editingDemand=false; editingReqs=false; editingQ=false; previewVerId=null; renaming=false;
   addingComp=false; editingCompId=null; compCatFilter='';
   addingRp=false; editingRpId=null; editingDemo=false;
 }
@@ -455,7 +488,7 @@ function renderTabs(){
   document.getElementById('tabs').innerHTML = db.projects.map(p=>`
     <button class="tab ${p.id===currentId?'active':''}" onclick="select('${p.id}')" title="${esc(p.name)}">
       ${logoHtml(p)}
-      <span class="truncate">${esc(p.name)}</span>
+      <span class="truncate flex-1">${p.code?`<span class="text-[11px] font-mono opacity-60 mr-1">${esc(p.code)}</span>`:''}${esc(p.name)}</span>
     </button>`).join('') || `<p class="text-xs text-neutral-500">Nenhum projeto.</p>`;
 }
 function select(id){ currentId=id; resetEditing(); phase='poc'; subTab='questionario'; render(); }
@@ -485,6 +518,7 @@ function renderMain(){
           </label>
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
+              ${p.code?`<span class="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">ID ${esc(p.code)}</span>`:''}
               <h2 class="text-xl font-bold text-slate-900 truncate">${esc(p.name)}</h2>
             </div>
             <p class="text-xs text-slate-500">Criado em ${fmt(p.createdAt)}</p>
@@ -819,7 +853,48 @@ function questionnaireHtml(f){
       <input id="newCustomQInp" class="inp" placeholder="Adicionar pergunta específica para este projeto… (Enter adiciona)" onkeydown="if(event.key==='Enter')addCustomQ()" />
       <button type="button" class="btn shrink-0" onclick="addCustomQ()">+ Pergunta</button>
     </div>
-  </section>`;
+  </section>
+
+  ${(q.versions||[]).length ? `
+  <section class="card p-4 space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-semibold text-slate-900">Histórico de versões (${q.versions.length})</h3>
+      <span class="text-xs text-slate-500">Registro automático de envios e edições</span>
+    </div>
+    <div class="space-y-2">
+      ${q.versions.map(v=>{
+        const [sLbl, sCol] = VER_SOURCES[v.source] || ['Registrada','#64748b'];
+        const open = previewVerId === v.id;
+        return `
+        <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-mono font-bold text-slate-900">v${v.version}</span>
+              <span class="px-2 py-0.5 rounded-full bg-white border font-medium" style="color:${sCol};border-color:${sCol}">${sLbl}</span>
+              <span class="text-slate-500">${v.at ? fmt(v.at) : ''}</span>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="hover:underline text-slate-700" onclick="previewVerId=${open?'null':`'${v.id}'`};renderMain()">${open?'Fechar':'Visualizar'}</button>
+              <button type="button" class="hover:underline text-red-600" onclick="restoreQVersion('${v.id}')">Restaurar</button>
+            </div>
+          </div>
+          ${open ? `
+          <div class="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            ${DEFAULT_QUESTIONS.map(it=>`
+              <div class="bg-white border border-slate-200 rounded p-2 ${it.type==='textarea'||it.type==='shifts'?'sm:col-span-2':''}">
+                <div class="text-slate-500 font-medium">${esc(it.label)}</div>
+                <div class="text-slate-800 whitespace-pre-wrap mt-0.5">${esc(it.type==='shifts'?(shiftsSummary(v.shiftsBreakdown)||v.answers?.[it.id]):v.answers?.[it.id])||'—'}</div>
+              </div>`).join('')}
+            ${(v.custom||[]).map(c=>`
+              <div class="bg-white border border-slate-200 rounded p-2 sm:col-span-2">
+                <div class="text-slate-500 font-medium">${esc(c.label)}</div>
+                <div class="text-slate-800 whitespace-pre-wrap mt-0.5">${esc(c.answer)||'—'}</div>
+              </div>`).join('')}
+          </div>` : ''}
+        </div>`;
+      }).join('')}
+    </div>
+  </section>` : ''}`;
 }
 
 function setQStatus(s){
@@ -843,8 +918,23 @@ function saveQuestionnaire(){
   if(!q.answers.employees && tot > 0) q.answers.employees = `${tot} colaboradores`;
   (q.custom||[]).forEach(c=>{ c.answer = val('qc_'+c.id); });
   const hasAny = DEFAULT_QUESTIONS.some(item=>(q.answers[item.id]||'').trim()) || (q.custom||[]).some(c=>(c.answer||'').trim());
-  if(hasAny){ q.status = 'respondido'; q.answeredAt = now(); }
+  if(hasAny){ q.status = 'respondido'; q.answeredAt = now(); recordVersionLocally(q, 'edicao_manual'); }
   editingQ = false; save(); renderMain();
+}
+function restoreQVersion(verId){
+  const q = ph().questionnaire;
+  const v = (q.versions||[]).find(x=>x.id===verId);
+  if(!v) return;
+  askConfirm(`Restaurar o questionário para a versão v${v.version}?`, () => {
+    q.answers = JSON.parse(JSON.stringify(v.answers||{}));
+    q.shiftsBreakdown = JSON.parse(JSON.stringify(v.shiftsBreakdown||{}));
+    if(v.custom?.length) q.custom = JSON.parse(JSON.stringify(v.custom));
+    q.status = 'respondido';
+    q.answeredAt = now();
+    recordVersionLocally(q, 'restauracao');
+    save(); renderMain();
+    showToast(`Versão v${v.version} restaurada!`);
+  });
 }
 function addCustomQ(){
   const inp = document.getElementById('newCustomQInp');
@@ -865,11 +955,23 @@ async function copyQuestionnaireLink(){
   if(q.status==='pendente'){ q.status='enviado'; q.sentAt=now(); }
   saveLocal();
   await pushProject(p);
-  const link = `${location.origin}${location.pathname}?responder=${encodeURIComponent(phaseId)}`;
-  if(navigator.clipboard?.writeText){
-    navigator.clipboard.writeText(link).then(()=>showToast('Link do questionário copiado! Envie ao cliente para resposta direta no sistema.')).catch(()=>showToast(link));
-  } else {
-    showToast(link);
+  try{
+    const res = await fetch('/api/questionnaire', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ action:'create-link', phaseId })
+    });
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const { token } = await res.json();
+    const link = `${location.origin}${location.pathname}?responder=${encodeURIComponent(token)}`;
+    if(navigator.clipboard?.writeText){
+      await navigator.clipboard.writeText(link);
+      showToast('Link de uso único copiado! Só poderá ser respondido 1 vez.');
+    } else {
+      showToast(link);
+    }
+  }catch(e){
+    showToast('Erro ao gerar link de uso único. Verifique a conexão com o banco.');
   }
   renderMain();
 }
@@ -937,6 +1039,7 @@ function applyImportedQ(raw){
     }
     q.status = 'respondido';
     q.answeredAt = data.answeredAt || now();
+    recordVersionLocally(q, 'importacao_json');
     save(); closeImportQ(); renderMain();
     showToast('Respostas do cliente importadas e salvas no projeto!');
   }catch(e){
@@ -1192,7 +1295,7 @@ function createProject(){
   const nameEl = document.getElementById('nName');
   const name = nameEl.value.trim(); if(!name){ nameEl.focus(); nameEl.style.borderColor='#dc2626'; return; }
   nameEl.style.borderColor='';
-  const p = {id:uid(), name, description:val('nDesc'), logo:newLogo||undefined, demand:val('nDemand'), images:[], comments:[], createdAt:now()};
+  const p = {id:uid(), code:nextLocalCode(), name, description:val('nDesc'), logo:newLogo||undefined, demand:val('nDemand'), images:[], comments:[], createdAt:now()};
   db.projects.push(normalize(p)); currentId=p.id; phase='poc'; subTab='questionario'; resetEditing(); save(); closeNew(); render();
 }
 function saveDesc(){ cur().description = val('projDescEdit'); editingDesc=false; save(); renderMain(); }
@@ -1231,16 +1334,27 @@ function addComment(){
 }
 function deleteComment(id){ askConfirm('Apagar este comentário?', () => { const p=ph(); p.comments=p.comments.filter(c=>c.id!==id); save(); renderMain(); }); }
 
-async function renderClientResponder(phaseId){
+async function renderClientResponder(token){
   document.body.innerHTML = `<div class="min-h-screen bg-slate-100 p-3 sm:p-6"><div class="max-w-2xl mx-auto card overflow-hidden"><div class="bg-slate-900 text-white p-5"><h1 class="text-lg font-bold">Questionário de Especificação RFID</h1><p id="crSub" class="text-xs text-slate-300 mt-1">Carregando…</p></div><div id="crBody" class="p-4 sm:p-6 text-sm text-slate-600">Carregando perguntas…</div></div></div>`;
   try{
-    const res = await fetch(`/api/questionnaire?phaseId=${encodeURIComponent(phaseId)}`);
-    if(!res.ok) throw new Error('Questionário não encontrado');
+    const res = await fetch(`/api/questionnaire?token=${encodeURIComponent(token)}`);
     const data = await res.json();
-    document.getElementById('crSub').innerHTML = `Projeto: <b>${esc(data.projectName)}</b> (${data.kind==='final'?'Projeto Final':'POC'})`;
+    if(res.status === 410 || data.error === 'already_used'){
+      document.getElementById('crSub').innerHTML = data.projectName ? `Projeto: <b>${esc(data.projectName)}</b>` : 'Link encerrado';
+      document.getElementById('crBody').innerHTML = `
+        <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-2 text-amber-900">
+          <div class="font-semibold">Este link já foi utilizado</div>
+          <p class="text-xs">As respostas deste formulário já foram enviadas${data.usedAt ? ' em ' + fmt(data.usedAt) : ''} e o acesso foi bloqueado para proteger os dados do projeto. Caso precise corrigir alguma informação, solicite um novo link à equipe.</p>
+        </div>`;
+      return;
+    }
+    if(!res.ok) throw new Error('Questionário não encontrado');
+    const codeTag = data.projectCode ? `ID ${esc(data.projectCode)} · ` : '';
+    document.getElementById('crSub').innerHTML = `Projeto: <b>${codeTag}${esc(data.projectName)}</b> (${data.kind==='final'?'Projeto Final':'POC'})`;
     const custom = data.custom || [];
     document.getElementById('crBody').innerHTML = `
       <form id="crForm" class="space-y-4">
+        <div class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">Este link é de <b>uso único</b>. Após enviar, não será possível alterar as respostas por aqui.</div>
         ${DEFAULT_QUESTIONS.map(item=>`
           <div class="block text-xs font-semibold text-slate-700 space-y-1.5">
             <span class="block">${esc(item.label)}</span>
@@ -1255,12 +1369,14 @@ async function renderClientResponder(phaseId){
             <textarea id="crc_${c.id}" class="inp" rows="2" placeholder="Sua resposta…">${esc(c.answer||'')}</textarea>
           </label>`).join('')}
         <div class="pt-2 flex flex-col sm:flex-row gap-2 items-center">
-          <button type="submit" class="btn btn-primary w-full sm:w-auto px-6">Enviar respostas</button>
+          <button type="submit" id="crSubmitBtn" class="btn btn-primary w-full sm:w-auto px-6">Enviar respostas</button>
           <span id="crMsg" class="text-xs font-medium"></span>
         </div>
       </form>`;
     document.getElementById('crForm').onsubmit = async (e) => {
       e.preventDefault();
+      const btn = document.getElementById('crSubmitBtn');
+      btn.disabled = true;
       const answers = {}, customOut = {}, shiftsBreakdown = readShifts('crsh');
       DEFAULT_QUESTIONS.forEach(item => {
         if(item.type==='shifts') answers.shifts = shiftsSummary(shiftsBreakdown);
@@ -1274,14 +1390,18 @@ async function renderClientResponder(phaseId){
       const r = await fetch('/api/questionnaire', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ phaseId, answers, custom: customOut, shiftsBreakdown })
+        body:JSON.stringify({ token, answers, custom: customOut, shiftsBreakdown })
       });
       if(r.ok){
-        msgEl.style.color = '#16a34a';
-        msgEl.textContent = 'Respostas enviadas com sucesso! A equipe já recebeu no sistema.';
+        document.getElementById('crBody').innerHTML = `
+          <div class="rounded-lg border border-green-200 bg-green-50 p-4 space-y-1.5 text-green-900">
+            <div class="font-semibold">Respostas enviadas com sucesso!</div>
+            <p class="text-xs">A equipe já recebeu os dados no sistema. Este link de uso único foi encerrado.</p>
+          </div>`;
       } else {
+        btn.disabled = false;
         msgEl.style.color = '#dc2626';
-        msgEl.textContent = 'Erro ao enviar. Tente novamente.';
+        msgEl.textContent = r.status === 410 ? 'Este link já foi utilizado anteriormente.' : 'Erro ao enviar. Tente novamente.';
       }
     };
   }catch(e){

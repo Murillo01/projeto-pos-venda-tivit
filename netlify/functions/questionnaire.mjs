@@ -70,7 +70,7 @@ export default async (req) => {
       }
 
       // Submissão do cliente via link de uso único
-      const { token, answers = {}, custom = {}, shiftsBreakdown = {} } = body;
+      const { token, answers = {}, custom = {}, shiftsBreakdown = {}, attachments = [] } = body;
       if (!token) return Response.json({ error: "Token obrigatório" }, { status: 400 });
 
       const client = await db.pool.connect();
@@ -137,6 +137,24 @@ export default async (req) => {
             JSON.stringify(shiftsBreakdown),
           ]
         );
+
+        for (const att of Array.isArray(attachments) ? attachments : []) {
+          if (!att?.data || !att?.name) continue;
+          const isImg = att.kind === "image" || (att.mime || "").startsWith("image/");
+          await client.query(
+            `INSERT INTO attachments (id, phase_id, kind, name, mime, size_bytes, data_url)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [
+              att.id || crypto.randomUUID().slice(0, 10),
+              phaseId,
+              isImg ? "image" : "file",
+              att.name,
+              att.mime || "",
+              Number(att.size || 0),
+              att.data,
+            ]
+          );
+        }
 
         await client.query("COMMIT");
         return Response.json({ ok: true, version: nextVer });

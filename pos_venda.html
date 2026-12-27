@@ -816,10 +816,10 @@ function questionnaireHtml(f){
         ${q.custom.map((c,i)=>`
           <div class="border border-slate-200 rounded-lg p-2.5 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-medium text-slate-600">Pergunta extra ${i+1}: ${esc(c.label)}</span>
+              <span class="text-xs font-medium text-slate-600">Pergunta extra ${i+1}: ${esc(c.label)} ${c.type==='number'?'<span class="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-normal">Numérico</span>':''}</span>
               <button type="button" class="text-xs hover:underline text-red-600" onclick="deleteCustomQ('${c.id}')">Remover</button>
             </div>
-            <textarea id="qc_${c.id}" class="inp" rows="2" placeholder="Resposta do cliente…">${esc(c.answer||'')}</textarea>
+            ${c.type==='number' ? `<input id="qc_${c.id}" type="number" min="0" class="inp" placeholder="0" value="${esc(c.answer||'')}" />` : `<textarea id="qc_${c.id}" class="inp" rows="2" placeholder="Resposta do cliente…">${esc(c.answer||'')}</textarea>`}
           </div>`).join('')}
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" class="btn" onclick="editingQ=false;renderMain()">Cancelar</button>
@@ -840,9 +840,9 @@ function questionnaireHtml(f){
           </div>`;
         }).join('')}
         ${q.custom.map(c=>`
-          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 sm:col-span-2">
+          <div class="border border-slate-200 bg-slate-50/50 rounded-lg p-3 min-w-0 ${c.type==='number'?'':'sm:col-span-2'}">
             <div class="flex items-center justify-between gap-2">
-              <div class="text-xs font-medium text-slate-500">${esc(c.label)}</div>
+              <div class="text-xs font-medium text-slate-500">${esc(c.label)}${c.type==='number'?' <span class="ml-1 px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 font-normal">Numérico</span>':''}</div>
               <button type="button" class="text-xs hover:underline text-red-600" onclick="deleteCustomQ('${c.id}')">Apagar</button>
             </div>
             <div class="text-sm text-slate-800 whitespace-pre-wrap mt-1">${esc(c.answer)||'<span class="text-slate-400">Aguardando resposta…</span>'}</div>
@@ -850,7 +850,11 @@ function questionnaireHtml(f){
       </div>`}
 
     <div class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-200">
-      <input id="newCustomQInp" class="inp" placeholder="Adicionar pergunta específica para este projeto… (Enter adiciona)" onkeydown="if(event.key==='Enter')addCustomQ()" />
+      <input id="newCustomQInp" class="inp flex-1" placeholder="Adicionar pergunta específica para este projeto… (Enter adiciona)" onkeydown="if(event.key==='Enter')addCustomQ()" />
+      <select id="newCustomQType" class="inp sm:w-44 shrink-0" title="Formato da resposta">
+        <option value="text">Descrição (texto)</option>
+        <option value="number">Numérico (1, 2, 3…)</option>
+      </select>
       <button type="button" class="btn shrink-0" onclick="addCustomQ()">+ Pergunta</button>
     </div>
   </section>
@@ -938,8 +942,10 @@ function restoreQVersion(verId){
 }
 function addCustomQ(){
   const inp = document.getElementById('newCustomQInp');
+  const typeEl = document.getElementById('newCustomQType');
   const label = inp.value.trim(); if(!label) return;
-  ph().questionnaire.custom.push({id:uid(), label, answer:''});
+  const type = typeEl?.value === 'number' ? 'number' : 'text';
+  ph().questionnaire.custom.push({id:uid(), label, type, answer:''});
   save(); renderMain(); document.getElementById('newCustomQInp')?.focus();
 }
 function deleteCustomQ(id){
@@ -997,7 +1003,7 @@ function exportClientForm(){
   const slug = (p.name||'projeto').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'projeto';
   const allQs = [
     ...DEFAULT_QUESTIONS.map(x=>({id:x.id, label:x.label, type:x.type, options:x.options||[], placeholder:x.placeholder||'', value:q.answers[x.id]||'', shiftsBreakdown:q.shiftsBreakdown||{}})),
-    ...(q.custom||[]).map(c=>({id:'custom_'+c.id, customId:c.id, label:c.label, type:'textarea', options:[], placeholder:'Sua resposta…', value:c.answer||''}))
+    ...(q.custom||[]).map(c=>({id:'custom_'+c.id, customId:c.id, label:c.label, type:c.type==='number'?'number':'textarea', options:[], placeholder:c.type==='number'?'0':'Sua resposta…', value:c.answer||''}))
   ];
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Questionário RFID — ${esc(p.name)}</title>
@@ -1008,7 +1014,7 @@ function exportClientForm(){
 const QS=${JSON.stringify(allQs).replace(/</g,'\\u003c')};
 const SH=[['matutino','Matutino'],['diurno','Diurno'],['noturno','Noturno']];
 const f=document.getElementById('f');
-QS.forEach(q=>{const l=document.createElement('label');l.className='q';l.textContent=q.label;if(q.type==='shifts'){const box=document.createElement('div');box.className='shifts';SH.forEach(([k,lb])=>{const cur=(q.shiftsBreakdown&&q.shiftsBreakdown[k])||{};const row=document.createElement('div');row.className='srow';const cl=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.id='sh_c_'+k;cb.checked=!!cur.enabled;const num=document.createElement('input');num.type='number';num.min='0';num.id='sh_n_'+k;num.placeholder='0';num.disabled=!cb.checked;if(cb.checked)num.value=cur.count||'';cb.onchange=()=>{num.disabled=!cb.checked;};cl.appendChild(cb);cl.appendChild(document.createTextNode(lb));row.appendChild(cl);row.appendChild(num);box.appendChild(row);});l.appendChild(box);f.appendChild(l);return;}let el;if(q.type==='select'){el=document.createElement('select');q.options.forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o||'Selecione…';if(o===q.value)op.selected=true;el.appendChild(op);});}else{el=document.createElement(q.type==='textarea'?'textarea':'input');if(q.type==='textarea')el.rows=3;el.placeholder=q.placeholder||'';el.value=q.value||'';}el.id='inp_'+q.id;l.appendChild(el);f.appendChild(l);});
+QS.forEach(q=>{const l=document.createElement('label');l.className='q';l.textContent=q.label;if(q.type==='shifts'){const box=document.createElement('div');box.className='shifts';SH.forEach(([k,lb])=>{const cur=(q.shiftsBreakdown&&q.shiftsBreakdown[k])||{};const row=document.createElement('div');row.className='srow';const cl=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.id='sh_c_'+k;cb.checked=!!cur.enabled;const num=document.createElement('input');num.type='number';num.min='0';num.id='sh_n_'+k;num.placeholder='0';num.disabled=!cb.checked;if(cb.checked)num.value=cur.count||'';cb.onchange=()=>{num.disabled=!cb.checked;};cl.appendChild(cb);cl.appendChild(document.createTextNode(lb));row.appendChild(cl);row.appendChild(num);box.appendChild(row);});l.appendChild(box);f.appendChild(l);return;}let el;if(q.type==='select'){el=document.createElement('select');q.options.forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o||'Selecione…';if(o===q.value)op.selected=true;el.appendChild(op);});}else{el=document.createElement(q.type==='textarea'?'textarea':'input');if(q.type==='textarea')el.rows=3;if(q.type==='number'){el.type='number';el.min='0';}el.placeholder=q.placeholder||'';el.value=q.value||'';}el.id='inp_'+q.id;l.appendChild(el);f.appendChild(l);});
 function payload(){const answers={},custom={},shiftsBreakdown={};QS.forEach(q=>{if(q.type==='shifts'){const parts=[];let tot=0;SH.forEach(([k,lb])=>{const en=document.getElementById('sh_c_'+k).checked;const cnt=en?Math.max(0,parseInt(document.getElementById('sh_n_'+k).value)||0):0;shiftsBreakdown[k]={enabled:en,count:cnt};if(en){parts.push(lb+': '+cnt);tot+=cnt;}});answers.shifts=parts.length?parts.join(' · ')+(tot?' (Total: '+tot+')':''):'';return;}const v=document.getElementById('inp_'+q.id).value.trim();if(q.customId)custom[q.customId]=v;else answers[q.id]=v;});return{project:${JSON.stringify(p.name)},answeredAt:new Date().toISOString(),answers,custom,shiftsBreakdown};}
 function baixar(){const b=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='resposta-${slug}.json';a.click();document.getElementById('msg').textContent='Arquivo baixado! Envie este arquivo .json de volta para a equipe.';}
 function copiar(){navigator.clipboard?.writeText(JSON.stringify(payload())).then(()=>{document.getElementById('msg').textContent='Código copiado! Cole na conversa para enviar de volta.';});}
@@ -1366,13 +1372,61 @@ async function renderClientResponder(token){
         ${custom.map(c=>`
           <label class="block text-xs font-semibold text-slate-700 space-y-1.5">
             <span>${esc(c.label)}</span>
-            <textarea id="crc_${c.id}" class="inp" rows="2" placeholder="Sua resposta…">${esc(c.answer||'')}</textarea>
+            ${c.type==='number'
+              ? `<input id="crc_${c.id}" type="number" min="0" class="inp" placeholder="0" value="${esc(c.answer||'')}" />`
+              : `<textarea id="crc_${c.id}" class="inp" rows="2" placeholder="Sua resposta…">${esc(c.answer||'')}</textarea>`}
           </label>`).join('')}
+        <div class="border border-slate-200 bg-slate-50/70 rounded-lg p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold text-slate-700">Anexar planta da empresa / fotos (opcional)</div>
+              <div class="text-[11px] text-slate-500">PDF, JPG, PNG, DWG, DXF ou ZIP (até 2 MB por arquivo)</div>
+            </div>
+            <label class="btn cursor-pointer text-xs">+ Selecionar arquivo
+              <input id="crFilesInp" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.dwg,.dxf,.zip" class="hidden" />
+            </label>
+          </div>
+          <div id="crFilesList" class="space-y-1.5"></div>
+        </div>
         <div class="pt-2 flex flex-col sm:flex-row gap-2 items-center">
           <button type="submit" id="crSubmitBtn" class="btn btn-primary w-full sm:w-auto px-6">Enviar respostas</button>
           <span id="crMsg" class="text-xs font-medium"></span>
         </div>
       </form>`;
+    const crAttachments = [];
+    const renderCrFiles = () => {
+      const box = document.getElementById('crFilesList');
+      if(!box) return;
+      box.innerHTML = crAttachments.map((a,i)=>`
+        <div class="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs">
+          <span class="truncate text-slate-800">${esc(a.name)} <span class="text-slate-400">(${fmtSize(a.size)})</span></span>
+          <button type="button" class="text-red-600 hover:underline shrink-0" onclick="window._rmCrFile(${i})">Remover</button>
+        </div>`).join('');
+    };
+    window._rmCrFile = i => { crAttachments.splice(i,1); renderCrFiles(); };
+    document.getElementById('crFilesInp').onchange = (ev) => {
+      [...ev.target.files].forEach(file => {
+        if(file.size > MAX_DOC_BYTES){
+          showToast(`"${file.name}" passa de 2 MB (${fmtSize(file.size)}).`);
+          return;
+        }
+        const r = new FileReader();
+        const isImg = (file.type||'').startsWith('image/');
+        r.onload = e => {
+          if(isImg){
+            compress(e.target.result, data => {
+              crAttachments.push({ id: uid(), kind: 'image', name: file.name, mime: file.type||'', size: file.size, data });
+              renderCrFiles();
+            });
+          } else {
+            crAttachments.push({ id: uid(), kind: 'file', name: file.name, mime: file.type||'', size: file.size, data: e.target.result });
+            renderCrFiles();
+          }
+        };
+        r.readAsDataURL(file);
+      });
+      ev.target.value = '';
+    };
     document.getElementById('crForm').onsubmit = async (e) => {
       e.preventDefault();
       const btn = document.getElementById('crSubmitBtn');
@@ -1390,7 +1444,7 @@ async function renderClientResponder(token){
       const r = await fetch('/api/questionnaire', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ token, answers, custom: customOut, shiftsBreakdown })
+        body:JSON.stringify({ token, answers, custom: customOut, shiftsBreakdown, attachments: crAttachments })
       });
       if(r.ok){
         document.getElementById('crBody').innerHTML = `

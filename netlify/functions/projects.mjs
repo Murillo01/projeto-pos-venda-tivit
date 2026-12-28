@@ -11,7 +11,7 @@ async function nextProjectCode(client) {
 
 async function listProjects() {
   const projects = await db.sql`
-    SELECT id, code, name, description, logo, created_at
+    SELECT id, code, name, description, logo, has_poc, created_at
     FROM projects
     ORDER BY created_at ASC
   `;
@@ -169,6 +169,7 @@ async function listProjects() {
     name: p.name,
     description: p.description || "",
     logo: p.logo || undefined,
+    hasPoc: !!p.has_poc,
     createdAt: p.created_at ? new Date(p.created_at).toISOString() : new Date().toISOString(),
     phases: phasesByProj.get(p.id) || {},
   }));
@@ -181,18 +182,20 @@ async function upsertProject(client, p) {
     code = existing.rows[0]?.code || (await nextProjectCode(client));
   }
   await client.query(
-    `INSERT INTO projects (id, code, name, description, logo, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, NOW())
+    `INSERT INTO projects (id, code, name, description, logo, has_poc, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
      ON CONFLICT (id) DO UPDATE SET
        code = COALESCE(projects.code, EXCLUDED.code),
        name = EXCLUDED.name,
        description = EXCLUDED.description,
        logo = EXCLUDED.logo,
+       has_poc = EXCLUDED.has_poc,
        updated_at = NOW()`,
-    [p.id, code, p.name || "Projeto", p.description || "", p.logo || null, p.createdAt || new Date().toISOString()]
+    [p.id, code, p.name || "Projeto", p.description || "", p.logo || null, !!p.hasPoc, p.createdAt || new Date().toISOString()]
   );
 
-  for (const kind of ["poc", "final"]) {
+  const kinds = p.hasPoc ? ["final", "poc"] : ["final"];
+  for (const kind of kinds) {
     const f = p.phases?.[kind] || {};
     const phaseId = f._dbId || `${p.id}_${kind}`;
 

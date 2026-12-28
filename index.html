@@ -66,7 +66,7 @@
       </div>
     </div>
     <textarea id="nDesc" class="inp" rows="2" placeholder="Descrição geral do projeto (opcional — resumo do cliente e objetivo)"></textarea>
-    <textarea id="nDemand" class="inp" rows="3" placeholder="Demanda inicial da POC (opcional — pode preencher depois)"></textarea>
+    <textarea id="nDemand" class="inp" rows="3" placeholder="Demanda inicial do projeto (opcional — pode preencher depois)"></textarea>
     <div class="flex justify-end gap-2">
       <button class="btn" onclick="closeNew()">Cancelar</button>
       <button class="btn btn-primary" onclick="createProject()">Criar</button>
@@ -290,7 +290,7 @@ function makeFrigoserv(){
     id:uid(), name:'Frigoserv 1', createdAt:now(),
     description:'Armazenagem frigorificada — estudo de gestão de pessoas e EPIs com RFID para controle de acesso às câmaras, pausas térmicas (NR-36) e rastreabilidade.',
     phases:{
-      poc:{
+      final:{
         demand:'Oportunidade de armazenagem frigorificada para implementação de solução de gestão de pessoas e EPIs utilizando RFID.\n\nObjetivo: automatizar o controle de acesso às câmaras frigoríficas, monitorar o tempo de permanência dos colaboradores, garantir o cumprimento das pausas térmicas (NR-36) e validar a utilização individual dos EPIs.\n\nSolicitação: avaliação da capacidade de atendimento e, sendo viável, proposta técnica e comercial (com base no questionário respondido e nas plantas da unidade).',
         reqs:{
           volume:'89 colaboradores (56 diurnos e 33 noturnos)',
@@ -346,7 +346,7 @@ function makeFrigoserv(){
         },
         comments:[{id:uid(), author:'Pré-venda', text:'Oportunidade cadastrada com base no briefing. Anexar o questionário respondido e as plantas da unidade na aba Arquivos.', at:now()}]
       },
-      final:emptyPhase()
+      poc:emptyPhase()
     }
   };
 }
@@ -369,7 +369,7 @@ function seed(){
 }
 
 // ---------- Fases: POC (projeto inicial) e Projeto Final ----------
-const PHASES = {poc:['POC','Projeto inicial'], final:['Projeto Final','Implantação']};
+const PHASES = {final:['Projeto','Escopo principal'], poc:['POC','Prova de conceito']};
 function ensureIds(list){
   const seen = new Set();
   let fixed = false;
@@ -405,15 +405,16 @@ function normalizePhase(f){
   if(fixed) migrated = true;
   return f;
 }
-// converte projetos no formato antigo: o conteúdo existente vira a POC
+// converte projetos no formato antigo: o conteúdo existente vira o Projeto principal
 function normalize(p){
   p.description = p.description || '';
+  p.hasPoc = !!p.hasPoc;
   if(!p.phases){
-    p.phases = { poc:{demand:p.demand||'', images:p.images||[], comments:p.comments||[], components:p.components||[], demo:p.demo||null}, final:emptyPhase() };
+    p.phases = { final:{demand:p.demand||'', images:p.images||[], comments:p.comments||[], components:p.components||[], demo:p.demo||null}, poc:emptyPhase() };
     ['demand','images','comments','components','demo'].forEach(k=>delete p[k]);
   }
-  p.phases.poc = normalizePhase(p.phases.poc);
   p.phases.final = normalizePhase(p.phases.final);
+  p.phases.poc = normalizePhase(p.phases.poc);
   return p;
 }
 
@@ -464,9 +465,29 @@ let currentId = db.projects[0]?.id || null;
 let editingDesc = false, editingDemand = false, editingReqs = false, editingQ = false, previewVerId = null;
 let renaming = false;
 let subTab = 'questionario', addingComp = false, editingCompId = null, compCatFilter = '';
-let addingRp = false, editingRpId = null, editingDemo = false, phase = 'poc';
+let addingRp = false, editingRpId = null, editingDemo = false, phase = 'final';
 const cur = () => db.projects.find(p=>p.id===currentId);
-const ph = () => cur().phases[phase];
+const ph = () => {
+  const p = cur();
+  if(!p) return null;
+  if(!p.hasPoc && phase === 'poc') phase = 'final';
+  return p.phases[phase];
+};
+function enablePoc(){
+  const p = cur(); if(!p) return;
+  p.hasPoc = true;
+  p.phases.poc = p.phases.poc || emptyPhase();
+  phase = 'poc';
+  resetEditing(); save(); renderMain();
+}
+function removePoc(){
+  const p = cur(); if(!p) return;
+  askConfirm('Remover a fase de POC deste projeto?', () => {
+    p.hasPoc = false;
+    phase = 'final';
+    resetEditing(); save(); renderMain();
+  });
+}
 function resetEditing(){
   editingDesc=false; editingDemand=false; editingReqs=false; editingQ=false; previewVerId=null; renaming=false;
   addingComp=false; editingCompId=null; compCatFilter='';
@@ -491,7 +512,7 @@ function renderTabs(){
       <span class="truncate flex-1">${p.code?`<span class="text-[11px] font-mono opacity-60 mr-1">${esc(p.code)}</span>`:''}${esc(p.name)}</span>
     </button>`).join('') || `<p class="text-xs text-neutral-500">Nenhum projeto.</p>`;
 }
-function select(id){ currentId=id; resetEditing(); phase='poc'; subTab='questionario'; render(); }
+function select(id){ currentId=id; resetEditing(); phase='final'; subTab='questionario'; render(); }
 
 // ---------- Projeto ----------
 function renderMain(){
@@ -546,12 +567,21 @@ function renderMain(){
     </section>
 
     <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-      ${Object.entries(PHASES).map(([k,[l,sub]])=>`
-        <button onclick="setPhase('${k}')"
-          class="rounded-xl flex-1 sm:flex-initial min-w-[140px] sm:min-w-[185px] px-4 py-2.5 text-left transition-all ${phase===k ? 'bg-slate-900 text-white border border-slate-900 shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-400'}">
-          <div class="font-semibold text-sm flex items-center justify-between gap-2">${l}${phase===k?'<span class="w-2 h-2 rounded-full bg-red-500"></span>':''}</div>
-          <div class="text-xs ${phase===k ? 'text-slate-300' : 'text-slate-500'}">${sub}</div>
-        </button>`).join('')}
+      ${p.hasPoc ? `
+        ${Object.entries(PHASES).map(([k,[l,sub]])=>`
+          <button onclick="setPhase('${k}')"
+            class="rounded-xl flex-1 sm:flex-initial min-w-[140px] sm:min-w-[185px] px-4 py-2.5 text-left transition-all ${phase===k ? 'bg-slate-900 text-white border border-slate-900 shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-400'}">
+            <div class="font-semibold text-sm flex items-center justify-between gap-2">${l}${phase===k?'<span class="w-2 h-2 rounded-full bg-red-500"></span>':''}</div>
+            <div class="text-xs ${phase===k ? 'text-slate-300' : 'text-slate-500'}">${sub}</div>
+          </button>`).join('')}
+        <button type="button" onclick="removePoc()" class="text-xs text-slate-400 hover:text-red-600 ml-auto px-2 py-1" title="Ocultar POC">Remover POC</button>
+      ` : `
+        <div class="rounded-xl px-4 py-2 bg-slate-900 text-white border border-slate-900 shadow-sm flex items-center gap-2">
+          <span class="font-semibold text-sm">Projeto</span>
+          <span class="w-2 h-2 rounded-full bg-red-500"></span>
+        </div>
+        <button type="button" onclick="enablePoc()" class="btn">+ Adicionar POC</button>
+      `}
     </div>
 
     <div class="card overflow-hidden">
@@ -1301,8 +1331,8 @@ function createProject(){
   const nameEl = document.getElementById('nName');
   const name = nameEl.value.trim(); if(!name){ nameEl.focus(); nameEl.style.borderColor='#dc2626'; return; }
   nameEl.style.borderColor='';
-  const p = {id:uid(), code:nextLocalCode(), name, description:val('nDesc'), logo:newLogo||undefined, demand:val('nDemand'), images:[], comments:[], createdAt:now()};
-  db.projects.push(normalize(p)); currentId=p.id; phase='poc'; subTab='questionario'; resetEditing(); save(); closeNew(); render();
+  const p = {id:uid(), code:nextLocalCode(), name, hasPoc:false, description:val('nDesc'), logo:newLogo||undefined, demand:val('nDemand'), images:[], comments:[], createdAt:now()};
+  db.projects.push(normalize(p)); currentId=p.id; phase='final'; subTab='questionario'; resetEditing(); save(); closeNew(); render();
 }
 function saveDesc(){ cur().description = val('projDescEdit'); editingDesc=false; save(); renderMain(); }
 function saveName(){ const v=document.getElementById('renameInp').value.trim(); if(!v) return; cur().name=v; renaming=false; save(); render(); }
@@ -1356,7 +1386,7 @@ async function renderClientResponder(token){
     }
     if(!res.ok) throw new Error('Questionário não encontrado');
     const codeTag = data.projectCode ? `ID ${esc(data.projectCode)} · ` : '';
-    document.getElementById('crSub').innerHTML = `Projeto: <b>${codeTag}${esc(data.projectName)}</b> (${data.kind==='final'?'Projeto Final':'POC'})`;
+    document.getElementById('crSub').innerHTML = `Projeto: <b>${codeTag}${esc(data.projectName)}</b>${data.kind==='poc'?' (POC)':''}`;
     const custom = data.custom || [];
     document.getElementById('crBody').innerHTML = `
       <form id="crForm" class="space-y-4">

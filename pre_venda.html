@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Pré-Venda</title>
 <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
   body{background:#f1f5f9;color:#0f172a;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
   .btn{padding:.45rem .85rem;min-height:36px;border-radius:.5rem;font-size:13px;font-weight:500;border:1px solid #cbd5e1;background:#ffffff;color:#1e293b;transition:all .15s;display:inline-flex;align-items:center;justify-content:center;gap:.35rem;cursor:pointer}
@@ -44,6 +45,14 @@
       </div>
       <button class="btn btn-primary text-xs px-2.5 py-1.5" onclick="openNew()" title="Novo projeto">+ Novo</button>
     </div>
+    <div class="pb-2 border-b border-slate-800 space-y-1">
+      <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1">Automação IoT / ML</div>
+      <button id="btnMotorArea" onclick="openMotorArea()" class="tab w-full">
+        <span class="logo" style="background:#dc2626;font-size:15px">⚡</span>
+        <span class="truncate flex-1">Motor de Propostas</span>
+      </button>
+    </div>
+    <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-1">Projetos</div>
     <nav id="tabs" class="flex sm:flex-col gap-1.5 sm:gap-1 overflow-x-auto pb-1 sm:pb-0 whitespace-nowrap"></nav>
   </aside>
 
@@ -107,7 +116,8 @@
 </div>
 
 <script>
-const KEY = 'posvenda_viabilidade_v1';
+const KEY = 'prevenda_viabilidade_v1';
+const LEGACY_KEY = 'posvenda_viabilidade_v1';
 const MAX_DOC_BYTES = 2 * 1024 * 1024;
 let mem = null, toastTimer = null;
 function showToast(msg){
@@ -118,7 +128,7 @@ function showToast(msg){
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>el.classList.add('hidden'), 4500);
 }
-function load(){ try{ return JSON.parse(localStorage.getItem(KEY)) || seed(); }catch(e){ return mem || seed(); } }
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY)) || seed(); }catch(e){ return mem || seed(); } }
 let syncTimer = null, apiOnline = false;
 function setSyncBadge(text, color='#94a3b8'){
   const el = document.getElementById('syncBadge');
@@ -466,6 +476,7 @@ let editingDesc = false, editingDemand = false, editingReqs = false, editingQ = 
 let renaming = false;
 let subTab = 'questionario', addingComp = false, editingCompId = null, compCatFilter = '';
 let addingRp = false, editingRpId = null, editingDemo = false, phase = 'final';
+let mainMode = 'project'; // 'project' | 'motor'
 const cur = () => db.projects.find(p=>p.id===currentId);
 const ph = () => {
   const p = cur();
@@ -506,17 +517,22 @@ function logoHtml(p, cls=''){
 
 // ---------- Abas ----------
 function renderTabs(){
+  const btnM = document.getElementById('btnMotorArea');
+  if(btnM) btnM.className = 'tab w-full ' + (mainMode==='motor' ? 'active' : '');
   document.getElementById('tabs').innerHTML = db.projects.map(p=>`
-    <button class="tab ${p.id===currentId?'active':''}" onclick="select('${p.id}')" title="${esc(p.name)}">
+    <button class="tab ${(mainMode==='project' && p.id===currentId)?'active':''}" onclick="select('${p.id}')" title="${esc(p.name)}">
       ${logoHtml(p)}
       <span class="truncate flex-1">${p.code?`<span class="text-[11px] font-mono opacity-60 mr-1">${esc(p.code)}</span>`:''}${esc(p.name)}</span>
     </button>`).join('') || `<p class="text-xs text-neutral-500">Nenhum projeto.</p>`;
 }
-function select(id){ currentId=id; resetEditing(); phase='final'; subTab='questionario'; render(); }
+function select(id){ mainMode='project'; currentId=id; resetEditing(); phase='final'; subTab='questionario'; render(); }
+function openMotorArea(){ mainMode='motor'; checkMotorBackend(); render(); }
 
 // ---------- Projeto ----------
 function renderMain(){
-  const p = cur(), m = document.getElementById('main'), f = p ? ph() : null;
+  const m = document.getElementById('main');
+  if(mainMode === 'motor'){ renderMotorArea(m); return; }
+  const p = cur(), f = p ? ph() : null;
   if(!p){ m.innerHTML = `<div class="text-center text-neutral-500 mt-20">Crie um projeto para começar.</div>`; return; }
   const totalFiles = f.images.length + (f.files||[]).length;
   const qObj = f.questionnaire || emptyQuestionnaire();
@@ -1332,7 +1348,7 @@ function createProject(){
   const name = nameEl.value.trim(); if(!name){ nameEl.focus(); nameEl.style.borderColor='#dc2626'; return; }
   nameEl.style.borderColor='';
   const p = {id:uid(), code:nextLocalCode(), name, hasPoc:false, description:val('nDesc'), logo:newLogo||undefined, demand:val('nDemand'), images:[], comments:[], createdAt:now()};
-  db.projects.push(normalize(p)); currentId=p.id; phase='final'; subTab='questionario'; resetEditing(); save(); closeNew(); render();
+  db.projects.push(normalize(p)); mainMode='project'; currentId=p.id; phase='final'; subTab='questionario'; resetEditing(); save(); closeNew(); render();
 }
 function saveDesc(){ cur().description = val('projDescEdit'); editingDesc=false; save(); renderMain(); }
 function saveName(){ const v=document.getElementById('renameInp').value.trim(); if(!v) return; cur().name=v; renaming=false; save(); render(); }
@@ -1361,11 +1377,11 @@ function compress(src, cb, max=1280, type='image/jpeg'){
 function deleteImage(id){ askConfirm('Remover esta imagem?', () => { const p=ph(); p.images=p.images.filter(i=>i.id!==id); save(); renderMain(); }); }
 function openImg(id){ lbImg.src = ph().images.find(i=>i.id===id).data; lightbox.classList.remove('hidden'); }
 
-function localAuthor(){ try{ return localStorage.getItem('posvenda_author')||''; }catch(e){ return ''; } }
+function localAuthor(){ try{ return localStorage.getItem('prevenda_author')||localStorage.getItem('posvenda_author')||''; }catch(e){ return ''; } }
 function addComment(){
   const text = document.getElementById('cText').value.trim(); if(!text) return;
   const author = document.getElementById('cAuthor').value.trim() || 'Anônimo';
-  try{ localStorage.setItem('posvenda_author', author); }catch(e){}
+  try{ localStorage.setItem('prevenda_author', author); }catch(e){}
   ph().comments.push({id:uid(), author, text, at:now()}); save(); renderMain();
 }
 function deleteComment(id){ askConfirm('Apagar este comentário?', () => { const p=ph(); p.comments=p.comments.filter(c=>c.id!==id); save(); renderMain(); }); }
@@ -1492,6 +1508,698 @@ async function renderClientResponder(token){
     document.getElementById('crSub').textContent = 'Link inválido ou expirado';
     document.getElementById('crBody').textContent = 'Não foi possível carregar este questionário.';
   }
+}
+
+// ---------- Área: Motor de Propostas IoT (Ingestão de Planilha Comercial -> Classificação -> BOM Padrão) ----------
+const MOTOR_API_CANDIDATES = [location.origin, 'http://127.0.0.1:8765'];
+let motorState = {
+  backendUrl: null,
+  backendChecked: false,
+  loading: false,
+  fileName: '',
+  lastFile: null,
+  overrideVertical: '',
+  viewTab: 'bom',
+  result: null,
+  excelBase64: null,
+  excelFileName: '',
+  mlFeedbackOpen: false,
+  mlFeedbackSending: false,
+  mlFeedbackVertical: '',
+  mlFeedbackNota: '',
+  mlFeedbackMsg: '',
+  mlFeedbackOk: null
+};
+
+const MOTOR_VERTICAIS = {
+  '01_Estoque_RFID': { label: 'Rastreamento e gestão de itens em estoque', code: 'IOT-EST', template: 'V_1_Requisitos_Cliente_Estoque_RFID.xlsx' },
+  '02_Pausa_Termica': { label: 'Pausa térmica', code: 'IOT-PTM', template: 'V_1_Requisitos_Cliente_Pausa_Termica.xlsx' },
+  '03_Telemetria_Veicular': { label: 'Telemetria veicular', code: 'IOT-TEL', template: 'V_1_Requisitos_Cliente_Telemetria_Veicular.xlsx' },
+  '04_Video_Telemetria': { label: 'Vídeo telemetria', code: 'IOT-VID', template: 'V_1_Requisitos_Cliente_Video_Telemetria.xlsx' },
+  '05_Lockers': { label: 'Desbloqueio de lockers', code: 'IOT-LCK', template: 'V_1_Requisitos_Cliente_Lockers.xlsx' },
+  '06_Visao_Computacional': { label: 'Visão computacional', code: 'IOT-VIS', template: 'V_1_Requisitos_Cliente_Visao_Computacional.xlsx' },
+  '07_Telemetria_Satelital': { label: 'Telemetria satelital', code: 'IOT-SAT', template: 'V_1_Requisitos_Cliente_Telemetria_Satelital.xlsx' }
+};
+
+async function checkMotorBackend(){
+  for(const base of MOTOR_API_CANDIDATES){
+    if(!base || base === 'null' || base.startsWith('file:')) continue;
+    try{
+      const r = await fetch(base + '/api/motor-status', { method:'GET' });
+      if(r.ok){
+        const j = await r.json();
+        if(j && j.online){
+          motorState.backendUrl = base;
+          motorState.backendChecked = true;
+          if(mainMode === 'motor') renderMain();
+          return base;
+        }
+      }
+    }catch(e){}
+  }
+  motorState.backendUrl = null;
+  motorState.backendChecked = true;
+  if(mainMode === 'motor') renderMain();
+  return null;
+}
+
+function normStr(s){
+  return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+}
+function extractInt(s, def=0){
+  const m = String(s||'').match(/\d+(?:[.,]\d+)?/);
+  if(!m) return def;
+  const v = parseInt(m[0].replace(/\./g,'').replace(',','.'), 10);
+  return isNaN(v) ? def : v;
+}
+function isSim(s){ const t=normStr(s); return t.startsWith('sim') || t==='s' || t==='true' || t==='1'; }
+function isNao(s){ const t=normStr(s); return t.startsWith('nao') || t==='n' || t==='false' || t==='0'; }
+
+// Fallback embarcado no navegador (SheetJS) usando a mesma base de conhecimento (Zebra, Akroz, Minew, Moko, Hikvision, Queclink, KNOV, doRFID, Strahl, Viaonda)
+function runBrowserFallbackEngine(arrayBuffer, fileName, overrideKey){
+  if(typeof XLSX === 'undefined') throw new Error('Biblioteca SheetJS não carregada para leitura offline.');
+  const wb = XLSX.read(arrayBuffer, { type:'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' });
+  const titleB3 = String((rows[2]||[])[1] || '').trim();
+  const codeDoc = String((rows[4]||[])[2] || (rows[4]||[])[3] || '').trim();
+
+  const campos = {};
+  const sec6 = [];
+  let inSec6 = false;
+  const allTxt = [titleB3, codeDoc, fileName];
+
+  for(let r=17; r<rows.length; r++){
+    const row = rows[r] || [];
+    const q = String(row[1] || '').trim();
+    if(!q) continue;
+    if(q.startsWith('6.')){ inSec6 = true; continue; }
+    if(/^(7\.|8\.|9\.|Campos para Coment)/i.test(q)){ inSec6 = false; }
+    const vals = [];
+    for(let c=2; c<Math.min(8, row.length); c++){
+      const v = String(row[c] ?? '').trim();
+      if(v) vals.push({col:c, val:v});
+    }
+    if(inSec6){
+      if(/^(ponto \/|local monitorado|posicao \/|recurso \/)/i.test(normStr(q))) continue;
+      const det = (vals.find(x=>x.col===2||x.col===3)||{}).val || '';
+      const flg = (vals.find(x=>x.col===4||x.col===5)||{}).val || '';
+      if(det || flg){ sec6.push({item:q, detalhe:det, necessario:flg}); allTxt.push(q + ' ' + det + ' ' + flg); }
+    } else if(vals.length){
+      const ans = vals.map(x=>x.val).join(' | ');
+      campos[q] = ans;
+      allTxt.push(q + ': ' + ans);
+    }
+  }
+
+  const findCampo = (...terms) => {
+    for(const [k,v] of Object.entries(campos)){
+      const kn = normStr(k);
+      if(terms.some(t=>kn.includes(normStr(t)))) return v;
+    }
+    return '';
+  };
+
+  let vkey = overrideKey && MOTOR_VERTICAIS[overrideKey] ? overrideKey : '';
+  let motivo = 'Vertical selecionada manualmente.';
+  let confianca = '100% (Manual)';
+  if(!vkey){
+    const cu = codeDoc.toUpperCase();
+    for(const [k,m] of Object.entries(MOTOR_VERTICAIS)){
+      if(cu.includes(m.code)){ vkey = k; confianca = 'Alta (Código oficial ' + codeDoc + ')'; motivo = 'Identificado pelo código do modelo ' + codeDoc; break; }
+    }
+  }
+  if(!vkey){
+    const blob = normStr(allTxt.join(' '));
+    const kwMap = [
+      ['02_Pausa_Termica', ['pausa termica','nr-36','nr36','camara de congelados','antecamara','frigorific']],
+      ['04_Video_Telemetria', ['video telemetria','mdvr','dms','fadiga','ag600','canais de video','adas']],
+      ['03_Telemetria_Veicular', ['telemetria','j1939','virloc','gv350','veiculos da frota','bloqueio no veiculo']],
+      ['05_Lockers', ['locker','fechadura','compartimentos','solenoide','eletromecanica']],
+      ['06_Visao_Computacional', ['visao computacional','onvif','rtsp','ocr','lpr','edge ai']],
+      ['01_Estoque_RFID', ['estoque','palete','docas','rfid','enxoval','lavanderia','coletor']]
+    ];
+    let best = '01_Estoque_RFID', bestHits = [];
+    for(const [k,kws] of kwMap){
+      const h = kws.filter(w=>blob.includes(w));
+      if(h.length > bestHits.length){ bestHits = h; best = k; }
+    }
+    vkey = best;
+    confianca = bestHits.length >= 2 ? 'Alta' : 'Média';
+    motivo = 'Detectado pelos termos na planilha: ' + (bestHits.slice(0,4).join(', ') || 'RFID/IoT');
+  }
+
+  const cliente = findCampo('nome do cliente') || fileName.replace(/\.xlsx$/i,'');
+  const descProj = findCampo('descricao do projeto','motivo do projeto') || ('Projeto de ' + MOTOR_VERTICAIS[vkey].label);
+  const secoes = [];
+  const riscos = [];
+
+  if(vkey === '01_Estoque_RFID'){
+    const vol = Math.max(100, extractInt(findCampo('volume estimado'), 2000));
+    const mat = normStr(findCampo('material predominante','itens metalicos'));
+    const pts = sec6.filter(r=>!isNao(r.necessario) && !normStr(r.item).includes('coletor'));
+    const listPts = pts.length ? pts : [{item:'Portal Doca / Passagem Principal', detalhe:'1 portal'}];
+    listPts.forEach((pt, idx)=>{
+      const pNum = idx + 1;
+      const isBancada = normStr(pt.item).includes('bancada') || normStr(pt.item).includes('esteira');
+      const isUmido = normStr(findCampo('ambiente','etapas termicas')).includes('umid') || normStr(findCampo('etapas termicas')).includes('lavagem');
+      secoes.push({
+        titulo_secao: `PONTO ${pNum} – ${pt.item}${pt.detalhe ? ' · ' + pt.detalhe : ''}`,
+        itens: isBancada ? [
+          {codigo_item:`${pNum}.1`, nome:'Estação de Conferência RFID SmartX', descricao:'Quiosque/bancada com leitor e antena integrada (REG-07)', qtde:1, fornecedor:'doRFID / SmartX', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'REG-07'}
+        ] : [
+          {codigo_item:`${pNum}.1`, nome:'Zebra FX7500-4', descricao:'Leitor RFID UHF fixo 4 portas · Ethernet/PoE+, Anatel, LLRP (REG-02/03)', qtde:1, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'REG-03'},
+          {codigo_item:`${pNum}.2`, nome: isUmido ? 'Zebra AN510 (IP67)' : 'Zebra AN480 (IP54)', descricao:'Antena RFID UHF painel circular · 2 por lado do vão', qtde:4, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'REG-03/08'},
+          {codigo_item:`${pNum}.3`, nome:'Cabo Coaxial LMR-240/400 + Suporte', descricao:'Kit cabo baixa perda RP-TNC e suporte mecânico por antena', qtde:4, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'REG-03'},
+          {codigo_item:`${pNum}.4`, nome:'Injetor PoE+ 802.3at', descricao:'Alimentação do leitor pelo cabo de rede', qtde:1, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'REG-13'}
+        ]
+      });
+    });
+    const gerais = [
+      {codigo_item:'G.1', nome:'Zebra MC3390xR', descricao:'Coletor RFID UHF portátil longo alcance · Android, Wi-Fi, Anatel (REG-10)', qtde: vol>=2000?2:1, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'REG-10'},
+      {codigo_item:'G.2', nome: (mat.includes('metal')||mat.includes('liquido')) ? 'Etiqueta RFID UHF On-Metal / Líquidos' : (mat.includes('textil') ? 'Etiqueta Têxtil Lavanderia doRFID DR-L7015' : 'Etiqueta Adesiva UHF NXP UCODE 9'), descricao:`Volume ${vol} + 10% reserva técnica (REG-11)`, qtde: Math.ceil(vol*1.10), fornecedor:'doRFID / SmartX', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'REG-11'}
+    ];
+    if(isSim(findCampo('impressao','encoding'))){
+      gerais.push({codigo_item:'G.3', nome:'Zebra ZT411R (4 pol)', descricao:'Impressora/codificadora industrial RFID UHF (REG-09)', qtde:1, fornecedor:'4Next ID', contato:'Maitê · maite@4nextid.com.br', regra_id:'REG-09'});
+    }
+    if(listPts.length >= 2){
+      gerais.push({codigo_item:'G.'+(gerais.length+1), nome:'Mini PC Industrial (Edge — Condicional)', descricao:'Concentra leituras locais e integra com SmartX (REG-12)', qtde:1, fornecedor:'TI Tech Solutions', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'REG-12'});
+    }
+    secoes.push({titulo_secao:'GERAL – Itens comuns, coleta móvel e insumos', itens:gerais});
+    riscos.push({tipo:'RISCO', regra_id:'REG-01', bloqueante:true, descricao:'Validar PoC em campo caso não haja planta baixa ou haja líquidos/metal.', acao_recomendada:'Agendar PoC com 1 portal, 1 coletor e amostras de tags.'});
+  } else if(vkey === '02_Pausa_Termica'){
+    const colab = Math.max(10, extractInt(findCampo('colaboradores'), 40));
+    const pts = sec6.filter(r=>isSim(r.necessario) || (!isNao(r.necessario) && r.detalhe));
+    const listPts = pts.length ? pts : [{item:'Antecâmara Refrigerada', detalhe:'1 acesso'},{item:'Câmara de Congelados (-20°C)', detalhe:'1 acesso'}];
+    listPts.forEach((pt, idx)=>{
+      const pNum = idx + 1;
+      const neg = normStr(pt.item + ' ' + pt.detalhe).includes('congelad') || normStr(pt.detalhe).includes('-');
+      const its = [
+        {codigo_item:`${pNum}.1`, nome:'Zebra FX7500-4', descricao:'Leitor RFID UHF fixo 4 portas · Ethernet/PoE+, Anatel (PT-03)', qtde:1, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'PT-03'},
+        {codigo_item:`${pNum}.2`, nome: neg ? 'Zebra AN440 (IP67 · até -30°C)' : 'Zebra AN480 (IP54)', descricao:'Antenas em ambos os lados da porta para detecção de sentido Entrada × Saída', qtde: neg?4:2, fornecedor:'4Next ID / TI Tech Solutions', contato:'Maitê · maite@4nextid.com.br', regra_id:'PT-02'},
+        {codigo_item:`${pNum}.3`, nome:'Cabo Coaxial LMR-240/400 + Suporte', descricao: neg ? 'Suporte com proteção mecânica anti-empilhadeira' : 'Fixação em parede', qtde: neg?4:2, fornecedor:'TI Tech Solutions / 4Next ID', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'PT-02'},
+        {codigo_item:`${pNum}.4`, nome:'Injetor PoE+ 802.3at', descricao:'Alimentação do leitor via rede', qtde:1, fornecedor:'4Next ID', contato:'Maitê · maite@4nextid.com.br', regra_id:'PT-10'}
+      ];
+      if(neg) its.push({codigo_item:`${pNum}.5`, nome:'Gabinete IP66 c/ Respiro Anticondensação', descricao:'Proteção ambiental do leitor em câmara negativa (PT-02)', qtde:1, fornecedor:'TI Tech Solutions / Strahl', contato:'Amanda Yukari · amanda.yukari@strahl.com', regra_id:'PT-02'});
+      secoes.push({titulo_secao:`PONTO ${pNum} – ${pt.item}${pt.detalhe ? ' · ' + pt.detalhe : ''}`, itens:its});
+    });
+    secoes.push({titulo_secao:'GERAL – Crachás, EPIs térmicos NR-36 e processamento', itens:[
+      {codigo_item:'G.1', nome:'Crachá RFID UHF Viaonda V-CARD0001', descricao:`${colab} colaboradores + 10% reserva (PT-04)`, qtde:Math.ceil(colab*1.10), fornecedor:'Viaonda RFID', contato:'Comercial Viaonda', regra_id:'PT-04'},
+      {codigo_item:'G.2', nome:'Etiqueta RFID Têxtil Lavanderia doRFID DR-L7015', descricao:`2 peças EPI/colaborador + 10% reserva · 90°C ≥200 ciclos (PT-05)`, qtde:Math.ceil(colab*2*1.10), fornecedor:'doRFID (via SmartX)', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'PT-05'},
+      {codigo_item:'G.3', nome:'Leitor RFID UHF de Mesa doRFID DR D100 (USB)', descricao:'Cadastro de crachás e vínculo de EPIs térmicos (PT-07)', qtde:1, fornecedor:'doRFID (via SmartX)', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'PT-07'},
+      {codigo_item:'G.4', nome:'Coletor RFID Portátil Zebra MC3390xR', descricao:'Auditoria móvel de EPIs e contingência (PT-07)', qtde:1, fornecedor:'4Next ID', contato:'Maitê · maite@4nextid.com.br', regra_id:'PT-07'},
+      {codigo_item:'G.5', nome:'Mini PC Industrial (Edge)', descricao:'Concentra leitores e garante buffer local NR-36 / retenção 5 anos (PT-09)', qtde:1, fornecedor:'TI Tech Solutions', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'PT-09'}
+    ]});
+    secoes.push({titulo_secao:'OPCIONAL', itens:[
+      {codigo_item:'OP.1', nome:'Impressora de Crachás Zebra ZC300', descricao:'Impressão local de cartão PVC (dispensável se vier pré-impresso)', qtde:1, fornecedor:'4Next ID', contato:'Maitê · maite@4nextid.com.br', regra_id:'PT-06'}
+    ]});
+    riscos.push({tipo:'PREMISSA', regra_id:'PT-01', bloqueante:false, descricao:'Crachá deve ser utilizado por fora da japona térmica; retenção legal NR-36 de 5 anos.', acao_recomendada:'Alinhar com SESMT do cliente.'});
+  } else if(vkey === '03_Telemetria_Veicular'){
+    const qv = Math.max(1, extractInt(findCampo('quantidade de veiculos'), 15));
+    const can = isSim(findCampo('j1939')) || isSim(findCampo('can'));
+    const skuRast = 'Akroz VIRLOC 06 (VL06 CAN / VL06 FULL)';
+    const fornRast = 'Akroz Telemetria (Datasheet Oficial)';
+    const its = [
+      {codigo_item:'1.1', nome:skuRast, descricao:`1 rastreador por veículo (${qv} veículos · CAN=${can?'Sim':'Não'}) (TV-01/02)`, qtde:qv, fornecedor:fornRast, contato:'Canal Homologado Anatel', regra_id:'TV-01'},
+      {codigo_item:'1.2', nome:'Leitor RFID Motorista KNOV KN01 (13,56 MHz)', descricao:'Identificação de condutor embarcada · Anatel 00528-20-12758 (TV-04)', qtde:qv, fornecedor:'KNOV Tecnologia', contato:'Comercial KNOV', regra_id:'TV-04'},
+      {codigo_item:'1.3', nome:'Cartão RFID MIFARE Motorista', descricao:'Estimativa 1,3 motorista/veículo + 10% reserva (TV-04)', qtde:Math.ceil(qv*1.3*1.1), fornecedor:'KNOV / Viaonda', contato:'Comercial KNOV', regra_id:'TV-04'},
+      {codigo_item:'1.4', nome:'SIM Card M2M Multioperadora Telemetria', descricao:'Conectividade celular embarcada 1 por veículo (TV-08)', qtde:qv, fornecedor:'Operadora M2M IoT', contato:'Comercial Conectividade', regra_id:'TV-08'}
+    ];
+    if(isSim(findCampo('bloqueio'))) its.push({codigo_item:'1.5', nome:'Kit Relé de Bloqueio Remoto Automotivo 12V/24V [HIPÓTESE]', descricao:'Atuação segura de bloqueio remoto (TV-05)', qtde:qv, fornecedor:'A homologar', contato:'Engenharia IoT', regra_id:'TV-05'});
+    secoes.push({titulo_secao:`PONTO 1 – Frota Monitorada (${qv} veículos)`, itens:its});
+    secoes.push({titulo_secao:'OPCIONAL / RESERVA TÉCNICA', itens:[
+      {codigo_item:'OP.1', nome:skuRast + ' (Spare +5%)', descricao:'Estoque sobressalente para manutenção rápida (TV-09)', qtde:Math.max(1, Math.ceil(qv*0.05)), fornecedor:fornRast, contato:'Canal Homologado', regra_id:'TV-09'}
+    ]});
+    riscos.push({tipo:'PENDENCIA', regra_id:'TV-11', bloqueante:true, descricao:'Regras marcadas como HIPÓTESE e custos unitários pendentes na planilha comercial.', acao_recomendada:'Validar homologação com Engenharia e preencher preços.'});
+  } else if(vkey === '04_Video_Telemetria'){
+    const qv = Math.max(1, extractInt(findCampo('quantidade de veiculos'), 10));
+    const dms = !isNao(findCampo('dms','fadiga'));
+    secoes.push({titulo_secao:`PONTO 1 – Kit Embarcado de Vídeo Telemetria (${qv} veículos)`, itens:[
+      {codigo_item:'1.1', nome:'MDVR Veicular Akroz AG600 (4G/GPS · 4 AHD + 1 IPC)', descricao:'Gravador digital veicular homologado no catálogo (VT-01)', qtde:qv, fornecedor:'Akroz Telemetria (Datasheet Oficial)', contato:'Comercial Akroz', regra_id:'VT-01'},
+      ...(dms ? [{codigo_item:'1.2', nome:'Câmera DSM Hikvision AE-VC2521T-ITS', descricao:'Monitoramento de fadiga/distração do motorista com IR (VT-03)', qtde:qv, fornecedor:'Hikvision Mobile', contato:'Canal Corporativo Hikvision', regra_id:'VT-03'}] : []),
+      {codigo_item:'1.3', nome:'Câmera Frontal/Cabine Hikvision AE-VC255T (1080p)', descricao:'Monitoramento frontal de pista / ADAS (VT-04)', qtde:qv, fornecedor:'Hikvision Mobile', contato:'Canal Corporativo Hikvision', regra_id:'VT-04'},
+      {codigo_item:'1.4', nome:'Câmera Externa IP68 Hikvision AE-VC224T-IT', descricao:'Monitoramento externo lateral/traseiro IP68/IK10 (VT-05)', qtde:qv*2, fornecedor:'Hikvision Mobile', contato:'Canal Corporativo Hikvision', regra_id:'VT-05'},
+      {codigo_item:'1.5', nome:'Armazenamento Industrial MicroSD/SSD 256GB [HIPÓTESE]', descricao:'Dimensionado para 7 dias × 10h/dia de retenção local (VT-06)', qtde:qv, fornecedor:'A homologar (Industrial Grade)', contato:'Engenharia IoT', regra_id:'VT-06'},
+      {codigo_item:'1.6', nome:'SIM Card M2M 4G Vídeo Telemetria', descricao:'Transmissão de eventos e clipes de vídeo (VT-09)', qtde:qv, fornecedor:'Operadora M2M', contato:'Comercial Conectividade', regra_id:'VT-09'}
+    ]});
+    riscos.push({tipo:'RISCO', regra_id:'VT-07', bloqueante:false, descricao:'Confirmar franquia de dados M2M conforme política de envio (eventos vs. streaming contínuo).', acao_recomendada:'Definir franquia GB/mês com operadora.'});
+  } else if(vkey === '05_Lockers'){
+    const portas = Math.max(8, extractInt(findCampo('portas','compartimentos'), 32));
+    const bancos = Math.max(1, extractInt(findCampo('modulos'), Math.ceil(portas/16)));
+    const placas = bancos * Math.ceil(Math.ceil(portas/bancos)/16);
+    secoes.push({titulo_secao:`PONTO 1 – Bancos de Smart Lockers (${bancos} módulos · ${portas} portas)`, itens:[
+      {codigo_item:'1.1', nome:'Fechadura Eletromecânica 12V c/ Sensor de Porta [HIPÓTESE]', descricao:'1 fechadura inteligente por compartimento (LK-01)', qtde:portas, fornecedor:'A homologar', contato:'Engenharia IoT', regra_id:'LK-01'},
+      {codigo_item:'1.2', nome:'Placa Controladora de Relés 16 Canais RS-485/TCP [HIPÓTESE]', descricao:`Dimensionada por ceil(portas/16) em ${bancos} bancos (LK-02)`, qtde:placas, fornecedor:'A homologar', contato:'Engenharia IoT', regra_id:'LK-02'},
+      {codigo_item:'1.3', nome:'Leitor RFID KNOV KN01 (13,56 MHz MIFARE)', descricao:'Autenticação por crachá corporativo · 1 por banco (LK-03)', qtde:bancos, fornecedor:'KNOV Tecnologia (Datasheet Oficial)', contato:'Comercial KNOV', regra_id:'LK-03'},
+      {codigo_item:'1.4', nome:'Gateway BLE PoE MOKO MKGW3 / Minew G1-E', descricao:'Desbloqueio via BLE/App e conectividade Ethernet/PoE (LK-04)', qtde:bancos, fornecedor:'MOKO Smart / Minew (Datasheet Oficial)', contato:'Distribuidor Oficial BLE', regra_id:'LK-04'},
+      {codigo_item:'1.5', nome:'Fonte 12V Industrial + Nobreak UPS [HIPÓTESE]', descricao:'Continuidade elétrica e modo offline local por banco (LK-06/07)', qtde:bancos, fornecedor:'TI Tech Solutions / A homologar', contato:'Engenharia IoT', regra_id:'LK-06'}
+    ]});
+    secoes.push({titulo_secao:'OPCIONAL / SPARE', itens:[
+      {codigo_item:'OP.1', nome:'Fechadura Eletromecânica 12V (Spare +5%)', descricao:'Reserva técnica mínima para manutenção (LK-10)', qtde:Math.max(2, Math.ceil(portas*0.05)), fornecedor:'A homologar', contato:'Engenharia IoT', regra_id:'LK-10'}
+    ]});
+    riscos.push({tipo:'PENDENCIA', regra_id:'LK-01', bloqueante:true, descricao:'Confirmar se armários são novos ou retrofit e homologar fechadura/controladora.', acao_recomendada:'Vistoria mecânica e elétrica.'});
+  } else {
+    const cams = Math.max(1, extractInt(findCampo('cameras','volume','pontos'), 4));
+    const edges = Math.ceil(cams / 4);
+    secoes.push({titulo_secao:`PONTO 1 – Captura e Processamento Edge AI (${cams} câmeras)`, itens:[
+      {codigo_item:'1.1', nome:'Câmera IP Hikvision AE-VC215I-ISF (ONVIF/RTSP 1080p)', descricao:'Captura de vídeo RTSP para inferência de Visão Computacional (VC-03)', qtde:cams, fornecedor:'Hikvision (Datasheet Oficial)', contato:'Canal Corporativo Hikvision', regra_id:'VC-03'},
+      {codigo_item:'1.2', nome:'Edge AI Box Industrial GPU (até 4 streams) [HIPÓTESE]', descricao:`Inferência local baixa latência / LGPD · ceil(${cams}/4) (VC-04/05)`, qtde:edges, fornecedor:'TI Tech Solutions / A homologar', contato:'Engenharia IoT', regra_id:'VC-04'},
+      {codigo_item:'1.3', nome:'Switch Industrial PoE+ + Nobreak [HIPÓTESE]', descricao:'Alimentação e rede dedicada para câmeras e Edge AI (VC-07)', qtde:1, fornecedor:'TI Tech Solutions', contato:'Carlos Ribeiro · carlos.ribeiro@smartxhub.com', regra_id:'VC-07'},
+      {codigo_item:'1.4', nome:'Serviço de Coleta de Dataset e Treinamento IA', descricao:'Calibração supervisionada do modelo no cenário real do cliente (VC-08)', qtde:1, fornecedor:'Engenharia IA / TIVIT', contato:'Squad IoT & AI', regra_id:'VC-08'}
+    ]});
+    riscos.push({tipo:'RISCO', regra_id:'VC-01', bloqueante:true, descricao:'PoC obrigatória com coleta de imagens reais e avaliação de iluminação.', acao_recomendada:'Coletar amostras reais em campo.'});
+  }
+
+  riscos.push({tipo:'PENDENCIA', regra_id:'PRECO-NULL', bloqueante:true, descricao:'Custos unitários mantidos em aberto (regra de ouro: nunca inventar preços de datasheet).', acao_recomendada:'Preencher custos na planilha corporativa da empresa.'});
+
+  const mem = [
+    `PROPOSTA TÉCNICA PRELIMINAR DE HARDWARE — ${cliente.toUpperCase()}`,
+    `Vertical classificada: ${MOTOR_VERTICAIS[vkey].label}`,
+    '',
+    '1. Entendimento da demanda',
+    `- Cliente: ${cliente}`,
+    `- Escopo: ${descProj}`,
+    `- Classificação automática: ${MOTOR_VERTICAIS[vkey].label} (${motivo})`,
+    '',
+    '2. Premissas técnicas adotadas',
+    '- Infraestrutura elétrica, pontos de rede/PoE e passagem de cabos providenciados pelo cliente.',
+    '- Preços unitários e taxas de Comodato são preenchidos pela área Comercial (nunca inventados pelo motor).',
+    '',
+    '3. Itens e quantidades dimensionados',
+    ...secoes.flatMap(s => ['\n' + s.titulo_secao, ...s.itens.map(i => `  [${i.codigo_item}] ${i.nome} — Qtde: ${i.qtde} (${i.fornecedor})`)]),
+    '',
+    '4. Pontos em aberto e pendências',
+    ...riscos.map((r,idx)=>`  ${idx+1}. [${r.tipo}${r.bloqueante?' · BLOQUEANTE':''}] ${r.descricao}`)
+  ].join('\n');
+
+  return {
+    cliente,
+    vertical_key: vkey,
+    vertical_rotulo: MOTOR_VERTICAIS[vkey].label,
+    classificacao: { vertical_key:vkey, vertical_rotulo:MOTOR_VERTICAIS[vkey].label, confianca, motivo },
+    resumo_planilha: { titulo_documento:titleB3, codigo_documento:codeDoc, qtd_campos_preenchidos:Object.keys(campos).length, campos_extraidos:campos },
+    secoes_bom_padrao: secoes,
+    riscos_e_pendencias: riscos,
+    memorial_texto: mem
+  };
+}
+
+async function handleMotorExcelUpload(file){
+  if(!file) return;
+  motorState.loading = true;
+  motorState.fileName = file.name;
+  motorState.lastFile = file;
+  renderMain();
+
+  try{
+    const buf = await file.arrayBuffer();
+    if(motorState.backendUrl){
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for(let i=0; i<bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const b64 = btoa(bin);
+      const res = await fetch(motorState.backendUrl + '/api/analisar-planilha', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ fileName:file.name, fileBase64:b64, overrideVertical:motorState.overrideVertical || null })
+      });
+      const data = await res.json();
+      if(!res.ok || !data.ok) throw new Error(data.erro || 'Falha ao processar planilha no motor Python.');
+      motorState.result = data.proposta;
+      motorState.excelBase64 = data.excelBase64;
+      motorState.excelFileName = data.excelFileName;
+      motorState.mlFeedbackVertical = data.proposta.vertical_key || '';
+      motorState.mlFeedbackOpen = false;
+      motorState.mlFeedbackNota = '';
+      motorState.mlFeedbackMsg = '';
+      motorState.mlFeedbackOk = null;
+      showToast('Proposta gerada pelos motores Python + Catálogo!');
+    } else {
+      motorState.result = runBrowserFallbackEngine(buf, file.name, motorState.overrideVertical || null);
+      motorState.excelBase64 = null;
+      motorState.excelFileName = `Proposta_${motorState.result.vertical_key}_${motorState.result.cliente.replace(/[^a-z0-9]+/gi,'_')}.xlsx`;
+      motorState.mlFeedbackVertical = motorState.result.vertical_key || '';
+      motorState.mlFeedbackOpen = false;
+      motorState.mlFeedbackNota = '';
+      motorState.mlFeedbackMsg = '';
+      motorState.mlFeedbackOk = null;
+      showToast('Proposta gerada no navegador (modo direto)!');
+    }
+  }catch(err){
+    showToast('Erro ao analisar planilha: ' + (err.message || err));
+  }finally{
+    motorState.loading = false;
+    renderMain();
+  }
+}
+
+async function reprocessMotorVertical(newVal){
+  motorState.overrideVertical = newVal;
+  if(motorState.lastFile) await handleMotorExcelUpload(motorState.lastFile);
+  else renderMain();
+}
+
+function downloadMotorProposalExcel(){
+  const p = motorState.result;
+  if(!p) return;
+  if(motorState.excelBase64){
+    const bin = atob(motorState.excelBase64);
+    const arr = new Uint8Array(bin.length);
+    for(let i=0; i<bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const blob = new Blob([arr], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = motorState.excelFileName || 'Proposta_Hardware_IoT.xlsx';
+    a.click();
+    showToast('Planilha de proposta baixada!');
+    return;
+  }
+  if(typeof XLSX === 'undefined'){ showToast('SheetJS indisponível.'); return; }
+  const wb = XLSX.utils.book_new();
+  const bomRows = [
+    [`PROPOSTA TÉCNICA DE HARDWARE (BOM) — ${p.cliente}`],
+    [`Vertical: ${p.vertical_rotulo} | Classificação: ${p.classificacao.confianca}`],
+    [],
+    ['Item','Nome','Descrição','Quantidade','Fornecedor','Contato do fornecedor']
+  ];
+  p.secoes_bom_padrao.forEach(sec => {
+    bomRows.push([sec.titulo_secao,'','','','','']);
+    sec.itens.forEach(it => bomRows.push([it.codigo_item, it.nome, it.descricao, it.qtde, it.fornecedor, it.contato]));
+  });
+  const wsBom = XLSX.utils.aoa_to_sheet(bomRows);
+  wsBom['!cols'] = [{wch:10},{wch:36},{wch:56},{wch:12},{wch:32},{wch:36}];
+  XLSX.utils.book_append_sheet(wb, wsBom, '01_BOM_Hardware');
+
+  const memRows = p.memorial_texto.split('\n').map(l => [l]);
+  const wsMem = XLSX.utils.aoa_to_sheet(memRows);
+  wsMem['!cols'] = [{wch:115}];
+  XLSX.utils.book_append_sheet(wb, wsMem, '02_Proposta_Tecnica');
+
+  const rpRows = [['Tipo','Regra','Bloqueante?','Descrição','Ação Recomendada'], ...p.riscos_e_pendencias.map(r=>[r.tipo, r.regra_id, r.bloqueante?'SIM':'NÃO', r.descricao, r.acao_recomendada])];
+  const wsRp = XLSX.utils.aoa_to_sheet(rpRows);
+  wsRp['!cols'] = [{wch:14},{wch:14},{wch:13},{wch:55},{wch:45}];
+  XLSX.utils.book_append_sheet(wb, wsRp, '03_Riscos_e_Pendencias');
+
+  XLSX.writeFile(wb, motorState.excelFileName || 'Proposta_Hardware_IoT.xlsx');
+  showToast('Planilha de proposta baixada!');
+}
+
+function copyMotorProposalText(){
+  if(!motorState.result) return;
+  navigator.clipboard.writeText(motorState.result.memorial_texto).then(()=>showToast('Memorial técnico copiado para a área de transferência!'));
+}
+
+function toggleMlFeedback(){
+  motorState.mlFeedbackOpen = !motorState.mlFeedbackOpen;
+  if(motorState.mlFeedbackOpen && motorState.result && !motorState.mlFeedbackVertical){
+    motorState.mlFeedbackVertical = motorState.result.vertical_key || '';
+  }
+  renderMain();
+}
+
+async function submitMlFeedback(){
+  const res = motorState.result;
+  const selEl = document.getElementById('mlFbVertical');
+  const notaEl = document.getElementById('mlFbNota');
+  const vertical_correta = (selEl ? selEl.value : motorState.mlFeedbackVertical) || res?.vertical_key || '';
+  const nota_correcao = (notaEl ? notaEl.value.trim() : motorState.mlFeedbackNota.trim());
+  motorState.mlFeedbackVertical = vertical_correta;
+  motorState.mlFeedbackNota = nota_correcao;
+
+  if(!vertical_correta){
+    showToast('Selecione a vertical correta antes de enviar.');
+    return;
+  }
+
+  const baseUrl = motorState.backendUrl || (location.origin && !location.origin.startsWith('file:') && location.origin !== 'null' ? location.origin : 'http://127.0.0.1:8765');
+  const camposResumo = res?.resumo_planilha?.campos_extraidos
+    ? Object.entries(res.resumo_planilha.campos_extraidos).slice(0, 12).map(([k,v]) => `${k}: ${v}`).join(' | ')
+    : '';
+  const texto_resumo = [
+    res?.resumo_planilha?.titulo_documento || '',
+    res?.classificacao?.motivo || '',
+    camposResumo
+  ].filter(Boolean).join(' — ') || (nota_correcao || vertical_correta);
+
+  motorState.mlFeedbackSending = true;
+  motorState.mlFeedbackMsg = '';
+  motorState.mlFeedbackOk = null;
+  renderMain();
+
+  try{
+    const resp = await fetch(baseUrl + '/api/registrar-feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        texto_resumo,
+        vertical_correta,
+        nota_correcao,
+        cliente: res?.cliente || 'Cliente Web'
+      })
+    });
+    const data = await resp.json();
+    if(!resp.ok || !data.ok) throw new Error(data.erro || 'Falha ao registrar feedback no servidor ML.');
+    motorState.mlFeedbackOk = true;
+    motorState.mlFeedbackMsg = `${data.mensagem} (Base atual: ${data.total_exemplos} exemplos treinados)`;
+    motorState.mlFeedbackNota = '';
+    showToast(`ML retreinado! Base com ${data.total_exemplos} exemplos.`);
+  }catch(err){
+    motorState.mlFeedbackOk = false;
+    motorState.mlFeedbackMsg = 'Não foi possível conectar ao servidor ML (' + (err.message || 'offline') + '). Inicie "python ml/servidor_motor.py" para retreinar.';
+    showToast('Servidor ML indisponível para retreinamento.');
+  }finally{
+    motorState.mlFeedbackSending = false;
+    renderMain();
+  }
+}
+
+function saveMotorProposalAsProject(){
+  const res = motorState.result;
+  if(!res) return;
+  const comps = [];
+  const rps = [];
+  res.secoes_bom_padrao.forEach(sec => {
+    const isPoint = sec.titulo_secao.startsWith('PONTO ');
+    const areaName = sec.titulo_secao.replace(/^PONTO \d+\s*[–-]\s*/,'').trim();
+    if(isPoint){
+      rps.push({ id:uid(), name:areaName, dir:'Entrada e saída', env:res.vertical_rotulo, flow:'Dimensionado pelo motor', infra:['Rede / Energia Cliente'], note:`Gerado automaticamente (${res.vertical_rotulo})` });
+    }
+    sec.itens.forEach(it => {
+      comps.push({
+        id:uid(),
+        category: normStr(it.nome).includes('etiqueta') || normStr(it.nome).includes('cracha') || normStr(it.nome).includes('cartao') ? 'Etiqueta / Tag' : 'Hardware',
+        name: it.nome,
+        qty: it.qtde,
+        area: isPoint ? areaName : 'Geral',
+        supplier: it.fornecedor,
+        desc: `[${it.codigo_item}] ${it.descricao}`
+      });
+    });
+  });
+  const proj = normalize({
+    id: uid(),
+    code: nextLocalCode(),
+    name: `${res.cliente} (${res.vertical_rotulo})`,
+    hasPoc: res.riscos_e_pendencias.some(r => normStr(r.descricao).includes('poc')),
+    description: `Vertical classificada: ${res.vertical_rotulo}. Gerado automaticamente pelo Motor de Propostas a partir da planilha "${motorState.fileName}".`,
+    createdAt: now(),
+    phases: {
+      poc: emptyPhase(),
+      final: { ...emptyPhase(), demand: res.memorial_texto, components: comps, readPoints: rps }
+    }
+  });
+  db.projects.push(proj);
+  mainMode = 'project';
+  currentId = proj.id;
+  phase = 'final';
+  subTab = 'componentes';
+  save();
+  render();
+  showToast(`Projeto "${proj.name}" criado com ${comps.length} itens na BOM!`);
+}
+
+function renderMotorArea(m){
+  const res = motorState.result;
+  const totalSkus = res ? res.secoes_bom_padrao.reduce((a,s)=>a+s.itens.length, 0) : 0;
+  const totalUnits = res ? res.secoes_bom_padrao.reduce((a,s)=>a+s.itens.reduce((b,i)=>b+(+i.qtde||0),0), 0) : 0;
+  m.innerHTML = `
+  <div class="max-w-5xl mx-auto space-y-4">
+    <div class="card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 border-l-4" style="border-left-color:#dc2626">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-xl font-bold text-slate-900">⚡ Motor Automático de Propostas IoT</h2>
+          <span class="text-xs px-2.5 py-0.5 rounded-full font-semibold ${motorState.backendUrl ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}">
+            ${motorState.backendUrl ? '● Conectado aos 7 Motores Python + 43 Datasheets' : '● Modo Navegador Ativo (7 Verticais + Catálogo Integrado)'}
+          </span>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-600">Suba a planilha <b>.xlsx</b> preenchida pelo Comercial (modelos da pasta <code>planilhas/00_Modelos_Requisitos</code>). O sistema identifica automaticamente a vertical, roda o motor determinístico com a base Akroz / Minew / Moko / Hikvision / Queclink / KNOV / Zebra / doRFID e gera a proposta no padrão <b>Viapol / Santa Casa / Frigoserv</b>.</p>
+      </div>
+    </div>
+
+    <!-- Upload + Seleção / Override de Vertical -->
+    <section class="card p-4 sm:p-5 space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+        <div class="md:col-span-2">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">1. Enviar Planilha Comercial Preenchida (.xlsx)</label>
+          <label class="flex flex-col items-center justify-center w-full p-5 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 hover:bg-white hover:border-red-600 cursor-pointer transition-all text-center">
+            <span class="text-2xl mb-1">📊</span>
+            <span class="text-sm font-semibold text-slate-800">${motorState.fileName ? `Arquivo carregado: ${esc(motorState.fileName)}` : 'Clique para selecionar ou arraste a planilha Excel (.xlsx) do Comercial'}</span>
+            <span class="text-xs text-slate-500 mt-0.5">Compatível com todos os modelos V_1_Requisitos_Cliente_*.xlsx</span>
+            <input type="file" accept=".xlsx,.xls" class="hidden" onchange="handleMotorExcelUpload(this.files[0]);this.value=''" />
+          </label>
+        </div>
+        <div class="space-y-2">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500">Classificação da Vertical (Camada 0)</label>
+          <select class="inp text-sm" onchange="reprocessMotorVertical(this.value)">
+            <option value="" ${!motorState.overrideVertical?'selected':''}>🤖 Detectar automaticamente pela planilha</option>
+            ${Object.entries(MOTOR_VERTICAIS).map(([k,v])=>`<option value="${k}" ${motorState.overrideVertical===k?'selected':''}>${esc(v.label)}</option>`).join('')}
+          </select>
+          <p class="text-[11px] text-slate-500">Você pode deixar no automático ou forçar uma das 6 verticais para comparar.</p>
+        </div>
+      </div>
+
+      <div class="pt-2 border-t border-slate-100">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Modelos oficiais da pasta planilhas/00_Modelos_Requisitos:</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${Object.entries(MOTOR_VERTICAIS).map(([k,v]) => motorState.backendUrl
+            ? `<a href="${motorState.backendUrl}/api/download-modelo?nome=${encodeURIComponent(v.template)}" class="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-red-500 text-slate-700">⬇ ${esc(v.label)}</a>`
+            : `<a href="planilhas/00_Modelos_Requisitos/${encodeURIComponent(v.template)}" download class="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-red-500 text-slate-700">⬇ ${esc(v.label)}</a>`
+          ).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${motorState.loading ? `<div class="card p-8 text-center text-sm font-medium text-slate-600">⚙️ Analisando planilha, classificando vertical e dimensionando BOM pelos datasheets…</div>` : ''}
+
+    ${res && !motorState.loading ? `
+      <!-- Resumo da Classificação -->
+      <section class="card p-4 sm:p-5 space-y-3 bg-slate-900 text-white">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="text-[11px] uppercase tracking-wider text-red-400 font-bold">Resultado da Análise Automática</div>
+            <h3 class="text-lg sm:text-xl font-bold">${esc(res.cliente)}</h3>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <span class="text-xs px-2.5 py-1 rounded-full bg-red-600 text-white font-semibold">Vertical: ${esc(res.vertical_rotulo)}</span>
+              <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-200">Confiança: ${esc(res.classificacao.confianca)}</span>
+              <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">${totalSkus} linhas BOM · ${totalUnits} unidades</span>
+            </div>
+            <p class="text-xs text-slate-300 pt-1">${esc(res.classificacao.motivo)}${res.arquivo_salvo ? ` · Salvo em disco: <code>${esc(res.arquivo_salvo)}</code>` : ''}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary" onclick="downloadMotorProposalExcel()">📥 Baixar Planilha Proposta (.xlsx)</button>
+            <button type="button" class="btn" onclick="copyMotorProposalText()">📋 Copiar Proposta</button>
+            <button type="button" class="btn" onclick="saveMotorProposalAsProject()">➕ Salvar como Projeto no Sistema</button>
+            <button type="button" class="btn" style="background:#1e293b;color:#f8fafc;border-color:#475569" onclick="toggleMlFeedback()">🧠 Ensinar / Corrigir ML (Aprendizado Contínuo)</button>
+          </div>
+        </div>
+        ${motorState.mlFeedbackOpen ? `
+          <div class="mt-3 pt-3 border-t border-slate-700/80 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-amber-300">🧠 Ensinar / Corrigir ML (Aprendizado Contínuo)</div>
+              <button type="button" class="text-[11px] text-slate-400 hover:text-white" onclick="toggleMlFeedback()">Fechar ✕</button>
+            </div>
+            <p class="text-[11px] text-slate-300">Confirme ou corrija a vertical abaixo e registre uma nota de engenharia. O servidor salva o caso com peso reforçado e retreina o modelo ML automaticamente.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label class="block text-[11px] text-slate-300 mb-1">Vertical correta</label>
+                <select id="mlFbVertical" class="inp text-xs" onchange="motorState.mlFeedbackVertical=this.value">
+                  ${Object.entries(MOTOR_VERTICAIS).map(([k,v])=>`<option value="${k}" ${(motorState.mlFeedbackVertical || res.vertical_key)===k?'selected':''}>${esc(v.label)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] text-slate-300 mb-1">Nota de engenharia / regra aprendida (opcional)</label>
+                <input id="mlFbNota" class="inp text-xs" value="${esc(motorState.mlFeedbackNota)}" oninput="motorState.mlFeedbackNota=this.value" placeholder="Ex.: Usar Akroz VIRLOC 06 em carros corporativos" />
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div class="text-xs ${motorState.mlFeedbackOk === true ? 'text-emerald-400 font-medium' : (motorState.mlFeedbackOk === false ? 'text-amber-300' : 'text-slate-400')}">
+                ${motorState.mlFeedbackMsg ? esc(motorState.mlFeedbackMsg) : 'Pronto para enviar feedback ao modelo ML.'}
+              </div>
+              <button type="button" class="btn btn-primary text-xs" ${motorState.mlFeedbackSending ? 'disabled' : ''} onclick="submitMlFeedback()">
+                ${motorState.mlFeedbackSending ? '⏳ Retreinando ML…' : '✅ Confirmar e Retreinar ML'}
+              </button>
+            </div>
+          </div>
+        ` : (motorState.mlFeedbackOk === true && motorState.mlFeedbackMsg ? `
+          <div class="mt-2 px-3 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/60 text-xs text-emerald-300">
+            ✅ ${esc(motorState.mlFeedbackMsg)}
+          </div>
+        ` : '')}
+      </section>
+
+      <!-- Abas da Proposta Gerada -->
+      <div class="card overflow-hidden">
+        <nav class="flex overflow-x-auto gap-1 px-2 pt-1.5 border-b border-slate-200 bg-slate-50/70">
+          ${[
+            ['bom', `Planilha BOM (Padrão Santa Casa / Viapol) (${totalSkus})`],
+            ['memorial', 'Memorial Técnico da Proposta'],
+            ['riscos', `Riscos, Premissas e Pendências (${res.riscos_e_pendencias.length})`],
+            ['campos', `Dados Lidos da Planilha (${res.resumo_planilha.qtd_campos_preenchidos})`]
+          ].map(([k,l])=>`<button onclick="motorState.viewTab='${k}';renderMain()" class="shrink-0 px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors ${motorState.viewTab===k?'text-red-600 bg-white rounded-t-lg font-semibold':'text-slate-600 hover:text-slate-900'}" style="border-color:${motorState.viewTab===k?'#dc2626':'transparent'}">${esc(l)}</button>`).join('')}
+        </nav>
+
+        <div class="p-4">
+          ${motorState.viewTab === 'bom' ? `
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr class="bg-slate-100 text-slate-800 border-b border-slate-300">
+                    <th class="p-2.5 font-semibold w-16">Item</th>
+                    <th class="p-2.5 font-semibold">Nome / Equipamento</th>
+                    <th class="p-2.5 font-semibold">Descrição Técnica e Regra</th>
+                    <th class="p-2.5 font-semibold text-center w-20">Qtde</th>
+                    <th class="p-2.5 font-semibold">Fornecedor</th>
+                    <th class="p-2.5 font-semibold">Contato</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${res.secoes_bom_padrao.map(sec => `
+                    <tr class="bg-slate-800 text-white">
+                      <td colspan="6" class="px-3 py-2 font-bold text-xs uppercase tracking-wide">${esc(sec.titulo_secao)}</td>
+                    </tr>
+                    ${sec.itens.map(it => `
+                      <tr class="border-b border-slate-200 hover:bg-slate-50">
+                        <td class="p-2.5 font-mono font-bold text-slate-700">${esc(it.codigo_item)}</td>
+                        <td class="p-2.5 font-semibold text-slate-900">${esc(it.nome)}</td>
+                        <td class="p-2.5 text-slate-600 text-xs whitespace-pre-line">${esc(it.descricao)}</td>
+                        <td class="p-2.5 text-center font-bold text-slate-900">${esc(String(it.qtde))}</td>
+                        <td class="p-2.5 text-slate-700 text-xs">${esc(it.fornecedor)}</td>
+                        <td class="p-2.5 text-slate-500 text-xs">${esc(it.contato)}</td>
+                      </tr>`).join('')}
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>` : ''}
+
+          ${motorState.viewTab === 'memorial' ? `
+            <pre class="text-xs sm:text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-4 whitespace-pre-wrap font-sans leading-relaxed">${esc(res.memorial_texto)}</pre>` : ''}
+
+          ${motorState.viewTab === 'riscos' ? `
+            <div class="space-y-2">
+              ${res.riscos_e_pendencias.map(r => `
+                <div class="border rounded-lg p-3 ${r.bloqueante ? 'border-red-200 bg-red-50/60' : 'border-slate-200 bg-slate-50/60'}">
+                  <div class="flex flex-wrap items-center gap-2 text-xs font-bold ${r.bloqueante ? 'text-red-700' : 'text-slate-700'}">
+                    <span>${esc(r.tipo)}</span>
+                    <span>· ${esc(r.regra_id)}</span>
+                    ${r.bloqueante ? '<span class="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px]">BLOQUEANTE</span>' : ''}
+                  </div>
+                  <p class="text-sm text-slate-900 mt-1">${esc(r.descricao)}</p>
+                  ${r.acao_recomendada ? `<p class="text-xs text-slate-600 mt-0.5"><b>Ação recomendada:</b> ${esc(r.acao_recomendada)}</p>` : ''}
+                </div>`).join('')}
+            </div>` : ''}
+
+          ${motorState.viewTab === 'campos' ? `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              ${Object.entries(res.resumo_planilha.campos_extraidos || {}).map(([k,v]) => `
+                <div class="border border-slate-200 rounded p-2.5 bg-slate-50/50">
+                  <div class="font-semibold text-slate-600">${esc(k)}</div>
+                  <div class="text-slate-900 mt-0.5">${esc(v)}</div>
+                </div>`).join('') || '<p class="text-slate-500">Nenhum campo textual preenchido fora da tabela padrão.</p>'}
+            </div>` : ''}
+        </div>
+      </div>
+    ` : ''}
+  </div>`;
 }
 
 document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeNew(); closeConfirm(); closeImportQ(); lightbox.classList.add('hidden'); }});
